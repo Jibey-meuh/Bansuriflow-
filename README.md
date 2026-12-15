@@ -36,16 +36,38 @@ Tout fonctionne hors ligne, rien n'est envoyé sur internet.
 
 Exemple : `S R G m | P - D N | S' - - -`
 
-## Lancer l'application sur votre téléphone
+## Installer l'application sur votre téléphone (sans ordinateur)
+
+L'application est construite automatiquement par GitHub à chaque modification du code.
+Vous n'avez qu'à télécharger le fichier `BansuriFlow.apk` et à l'ouvrir.
+
+1. Sur le téléphone, ouvrez ce lien dans Chrome :
+   **https://github.com/Jibey-meuh/Bansuriflow-/releases/download/derniere-version/BansuriFlow.apk**
+   (ou : page du dépôt › *Releases* › « BansuriFlow – dernière version » › `BansuriFlow.apk`).
+2. Chrome peut prévenir que ce type de fichier peut être dangereux : touchez **Télécharger quand même**.
+3. Une fois téléchargé, touchez **Ouvrir** (ou ouvrez l'app *Fichiers* › *Téléchargements* › `BansuriFlow.apk`).
+4. La première fois, Android bloque l'installation d'applications qui ne viennent pas du Play Store :
+   touchez **Paramètres**, activez **Autoriser cette source** pour Chrome (ou *Fichiers*), puis revenez en arrière.
+5. Touchez **Installer**. Si Play Protect affiche « Application inconnue », touchez
+   **Plus de détails › Installer quand même**.
+6. Ouvrez **BansuriFlow** et acceptez l'accès au micro (le son n'est ni enregistré ni envoyé).
+
+**Mettre à jour** : refaites les étapes 1 à 5. La nouvelle version s'installe par-dessus l'ancienne,
+vos réglages et partitions sont conservés.
+
+### Où voir la construction ?
+
+Onglet **Actions** du dépôt : chaque construction y apparaît (rond orange = en cours, coche verte = réussie,
+croix rouge = erreur). L'APK est aussi joint à chaque construction réussie, dans la section *Artifacts*
+(il arrive alors dans un fichier .zip qu'il faut décompresser).
+
+## Lancer l'application depuis un ordinateur (facultatif)
 
 1. Installez **Android Studio** (gratuit) : https://developer.android.com/studio
-2. *File › Open* et choisissez ce dossier `BansuriFlow`. Laissez Android Studio télécharger ce qu'il faut
-   (la première fois, cela prend quelques minutes).
+2. *File › Open* et choisissez ce dossier. Laissez Android Studio télécharger ce qu'il faut.
 3. Sur le téléphone : *Paramètres › À propos › appuyez 7 fois sur « Numéro de build »*, puis activez
    *Options pour les développeurs › Débogage USB*. Branchez le téléphone en USB.
 4. Cliquez sur le bouton ▶ (Run) en haut d'Android Studio.
-
-Si Android Studio propose de mettre à jour une version (Gradle, plugin Android…), acceptez.
 
 ## Organisation du code
 

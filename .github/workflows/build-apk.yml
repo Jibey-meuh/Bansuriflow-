@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="derniere-version-${GITHUB_REF_NAME//\//-}"
+          if [ "$GITHUB_REF_NAME" = "main" ]; then TAG="derniere-version"; else TAG="derniere-version-${GITHUB_REF_NAME//\//-}"; fi
           gh release delete "$TAG" --yes --cleanup-tag || true
           gh release create "$TAG" BansuriFlow.apk \
             --title "BansuriFlow – dernière version (${GITHUB_REF_NAME})" \
