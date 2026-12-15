@@ -1,0 +1,48 @@
+name: Construire l'APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Tests de la logique
+        run: ./gradlew test --stacktrace
+
+      - name: Construire l'APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Renommer l'APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk BansuriFlow.apk
+
+      - name: Garder l'APK (onglet Actions)
+        uses: actions/upload-artifact@v7
+        with:
+          name: BansuriFlow-apk
+          path: BansuriFlow.apk
+
+      - name: Publier dans « Releases » (dernière version)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="derniere-version-${GITHUB_REF_NAME//\//-}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" BansuriFlow.apk \
+            --title "BansuriFlow – dernière version (${GITHUB_REF_NAME})" \
+            --notes "APK construit automatiquement à partir du commit ${GITHUB_SHA::7}. Téléchargez BansuriFlow.apk ci-dessous et ouvrez-le sur votre téléphone." \
+            --target "$GITHUB_SHA" \
+            --prerelease

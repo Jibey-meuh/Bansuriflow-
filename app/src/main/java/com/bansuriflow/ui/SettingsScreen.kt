@@ -1,0 +1,90 @@
+package com.bansuriflow.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bansuriflow.core.NoteNaming
+import com.bansuriflow.core.Swara
+import com.bansuriflow.data.AppSettings
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsScreen(vm: AppViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val laneSwaras = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Réglages", style = MaterialTheme.typography.headlineSmall)
+
+        Text("Nom des notes", style = MaterialTheme.typography.titleMedium)
+        NoteNaming.entries.forEach { n ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(naming = n)) }) {
+                RadioButton(selected = s.naming == n, onClick = { vm.updateSettings(s.copy(naming = n)) })
+                Text(n.label)
+            }
+        }
+
+        Text("Couleurs des notes (touchez pour changer)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            laneSwaras.forEach { sw ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val current = s.laneColors[sw.lane]
+                    Box(
+                        Modifier.size(38.dp).background(Color(current.toInt()), CircleShape)
+                            .border(1.dp, Color.Gray, CircleShape)
+                            .clickable {
+                                val p = AppSettings.PALETTE
+                                val next = p[(p.indexOf(current) + 1) % p.size]
+                                vm.updateSettings(s.copy(laneColors = s.laneColors.toMutableList().also { it[sw.lane] = next }))
+                            },
+                    )
+                    Text(sw.sargam, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        TextButton(onClick = { vm.updateSettings(s.copy(laneColors = AppSettings.DEFAULT_COLORS)) }) { Text("Couleurs par défaut") }
+        Text("Les notes aiguës sont plus claires, les graves plus foncées ; komal/tivra ont un contour blanc.",
+            style = MaterialTheme.typography.bodySmall)
+
+        Text("Sensibilité du micro : ${"%.3f".format(s.minRms)}", style = MaterialTheme.typography.titleMedium)
+        Text("Plus à gauche = réagit aux sons faibles ; plus à droite = ignore le bruit de fond.", style = MaterialTheme.typography.bodySmall)
+        Slider(value = s.minRms.toFloat(), onValueChange = { vm.updateSettings(s.copy(minRms = it.toDouble())) }, valueRange = 0.002f..0.08f)
+
+        Text("Tolérance de justesse : ${s.toleranceCents} cents", style = MaterialTheme.typography.titleMedium)
+        Slider(value = s.toleranceCents.toFloat(), onValueChange = { vm.updateSettings(s.copy(toleranceCents = it.roundToInt())) }, valueRange = 10f..50f)
+
+        Text("Espacement des notes (vitesse visuelle) : ${s.pixelsPerBeat}", style = MaterialTheme.typography.titleMedium)
+        Slider(value = s.pixelsPerBeat.toFloat(), onValueChange = { vm.updateSettings(s.copy(pixelsPerBeat = it.roundToInt())) }, valueRange = 50f..250f)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Afficher le doigté pendant le jeu", Modifier.weight(1f))
+            Switch(checked = s.showFingeringsInPlay, onCheckedChange = { vm.updateSettings(s.copy(showFingeringsInPlay = it)) })
+        }
+    }
+}
