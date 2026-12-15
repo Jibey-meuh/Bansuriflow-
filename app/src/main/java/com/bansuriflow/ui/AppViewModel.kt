@@ -15,6 +15,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import com.bansuriflow.ai.GeminiClient
+import com.bansuriflow.core.AiScoreParser
+import com.bansuriflow.core.FittedScore
+import com.bansuriflow.core.ScoreImporter
+import com.bansuriflow.core.Transposer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /** Ce que le micro entend en ce moment. */
 data class LiveState(
@@ -24,6 +37,14 @@ data class LiveState(
     val match: MatchedNote? = null,
     val error: String? = null,
 )
+
+/** Où en est un import de partition. */
+sealed interface ImportState {
+    data object Idle : ImportState
+    data class Busy(val message: String) : ImportState
+    data class Ready(val fitted: FittedScore) : ImportState
+    data class Failed(val message: String) : ImportState
+}
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
@@ -39,6 +60,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _live = MutableStateFlow(LiveState())
     val live: StateFlow<LiveState> = _live.asStateFlow()
+
+    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _import.asStateFlow()
+    fun clearImport() { _import.value = ImportState.Idle }
+
+    /** Importe un fichier choisi par l'utilisateur (MIDI, MusicXML, texte) et l'adapte à la flûte. */
+    fun importFile(uri: Uri) {
+        _import.value = ImportState.Busy("Lecture du fichier…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val (name, bytes) = withContext(Dispatchers.IO) {
+                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "partition"
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Fichier illisible")
+                    if (bytes.size > 5_000_000) throw IllegalStateException("Fichier trop gros")
+                    name to bytes
+                }
+                ImportState.Ready(withContext(Dispatchers.Default) { ScoreImporter.import(name, bytes, _flute.value) })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Import impossible")
+            }
+        }
+    }
+
+    /** Envoie la photo d'une partition à l'IA gratuite, puis adapte la mélodie lue à la flûte. */
+    fun importPhoto(uri: Uri) {
+        _import.value = ImportState.Busy("Préparation de la photo…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val b64 = withContext(Dispatchers.IO) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400) sample *= 2
+                    val bmp = app.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                    } ?: throw IllegalStateException("Image illisible")
+                    val out = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    bmp.recycle()
+                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }
+                _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
+                val s = _settings.value
+                val answer = GeminiClient.readImage(s.geminiApiKey, s.aiModel, AiScoreParser.PROMPT, b64)
+                ImportState.Ready(withContext(Dispatchers.Default) { Transposer.fit(AiScoreParser.parse(answer), _flute.value) })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Lecture impossible")
+            }
+        }
+    }
 
     private var listenJob: Job? = null
     private var smoothedHz: Double? = null

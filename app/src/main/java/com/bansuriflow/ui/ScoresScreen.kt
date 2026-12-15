@@ -1,6 +1,8 @@
 package com.bansuriflow.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +11,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.bansuriflow.ui.ImportState
+import java.io.File
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -38,11 +52,55 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val flute by vm.flute.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }   // -1 = nouvelle partition
+    val importState by vm.importState.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    var photoMenu by remember { mutableStateOf(false) }
+    var askKey by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var photoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.importFile(it) }
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { vm.importPhoto(it) }
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) photoUri?.let { vm.importPhoto(it) }
+    }
+    fun withKey(action: () -> Unit) {
+        if (settings.geminiApiKey.isBlank()) askKey = action else action()
+    }
+    fun launchCamera() {
+        val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", File(dir, "partition.jpg"))
+        photoUri = uri
+        takePhoto.launch(uri)
+    }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Partitions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
             Button(onClick = { editing = -1 }) { Text("+ Nouvelle partition") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Importer un fichier") }
+                Box {
+                    OutlinedButton(onClick = { photoMenu = true }) { Text("Photo d'une partition") }
+                    DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
+                        DropdownMenuItem(text = { Text("Prendre une photo") }, onClick = {
+                            photoMenu = false; withKey { launchCamera() }
+                        })
+                        DropdownMenuItem(text = { Text("Choisir une image") }, onClick = {
+                            photoMenu = false
+                            withKey { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        })
+                    }
+                }
+            }
+            Text(
+                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte. La partition est adaptée " +
+                    "automatiquement à la tonalité et aux notes de votre flûte.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         itemsIndexed(scores) { i, s ->
             Card(Modifier.fillMaxWidth().clickable { onPlay(i) }) {
@@ -61,6 +119,38 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         }
     }
 
+    when (val st = importState) {
+        is ImportState.Busy -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Import en cours") },
+            text = { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Text(st.message) } },
+            confirmButton = {},
+        )
+        is ImportState.Failed -> AlertDialog(
+            onDismissRequest = { vm.clearImport() },
+            title = { Text("Import impossible") },
+            text = { Text(st.message) },
+            confirmButton = { TextButton(onClick = { vm.clearImport() }) { Text("OK") } },
+        )
+        is ImportState.Ready -> ScoreEditor(
+            saMidi = flute.saMidi,
+            naming = settings.naming,
+            initial = st.fitted.score,
+            info = st.fitted.report() + " Vérifiez les notes, corrigez si besoin, puis enregistrez.",
+            onSave = { s -> vm.updateScores(scores + s); vm.clearImport() },
+            onDelete = null,
+            onClose = { vm.clearImport() },
+        )
+        ImportState.Idle -> {}
+    }
+    askKey?.let { next ->
+        AiKeyDialog(
+            current = settings.geminiApiKey,
+            onSave = { key -> vm.updateSettings(settings.copy(geminiApiKey = key.trim())); askKey = null; next() },
+            onClose = { askKey = null },
+        )
+    }
+
     editing?.let { idx ->
         ScoreEditor(
             saMidi = flute.saMidi,
@@ -77,7 +167,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
 }
 
 @Composable
-private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, onSave: (Score) -> Unit, onDelete: (() -> Unit)?, onClose: () -> Unit) {
+private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, info: String? = null, onSave: (Score) -> Unit, onDelete: (() -> Unit)?, onClose: () -> Unit) {
     var title by remember { mutableStateOf(initial.title) }
     var bpm by remember { mutableStateOf(initial.bpm.toString()) }
     var text by remember { mutableStateOf(initial.text) }
@@ -88,7 +178,8 @@ private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, onSave:
         onDismissRequest = onClose,
         title = { Text("Partition") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 OutlinedTextField(title, { title = it }, label = { Text("Titre") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(bpm, { bpm = it.filter(Char::isDigit) }, label = { Text("Tempo (BPM)") })
                 OutlinedTextField(text, { text = it }, label = { Text("Notes") }, minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
@@ -114,5 +205,36 @@ private fun ScoreEditor(saMidi: Int, naming: NoteNaming, initial: Score, onSave:
                 TextButton(onClick = onClose) { Text("Annuler") }
             }
         },
+    )
+}
+
+/** Explique comment obtenir la clé gratuite et permet de la coller directement. */
+@Composable
+fun AiKeyDialog(current: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    var key by remember { mutableStateOf(current) }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Clé gratuite pour lire les photos") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Pour lire une photo de partition, l'app utilise l'IA gratuite de Google (Gemini). " +
+                        "Il vous faut une clé personnelle, gratuite et sans carte bancaire :",
+                )
+                Text("1. Touchez « Créer ma clé » (connectez-vous avec votre compte Google).")
+                Text("2. Touchez « Create API key » (Créer une clé API), puis copiez la clé (elle commence par AIza…).")
+                Text("3. Revenez ici et collez-la ci-dessous.")
+                OutlinedButton(onClick = { uriHandler.openUri("https://aistudio.google.com/apikey") }) { Text("Créer ma clé") }
+                OutlinedTextField(key, { key = it }, label = { Text("Clé (AIza…)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "La clé reste sur votre téléphone. Les photos sont envoyées à Google uniquement quand vous " +
+                        "utilisez cette fonction.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = key.isNotBlank(), onClick = { onSave(key) }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
     )
 }

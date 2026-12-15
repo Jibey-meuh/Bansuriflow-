@@ -1,0 +1,111 @@
+package com.bansuriflow.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+
+class ImportTest {
+    private val flute = FluteConfig() // Sa = Mi4 (64), 7 trous
+
+    /** Fabrique un petit fichier MIDI : mélodie sur le canal 0, accompagnement grave sur le canal 1. */
+    private fun midiFile(): ByteArray {
+        fun vl(v: Int): ByteArray {
+            var x = v; val out = mutableListOf(x and 0x7F); x = x shr 7
+            while (x > 0) { out.add(0, (x and 0x7F) or 0x80); x = x shr 7 }
+            return out.map { it.toByte() }.toByteArray()
+        }
+        val trk = ByteArrayOutputStream()
+        fun ev(delta: Int, vararg b: Int) { trk.write(vl(delta)); b.forEach { trk.write(it) } }
+        ev(0, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20) // 120 BPM
+        // Do Ré Mi (C4 D4 E4), noires (480 ticks), avec un accord grave en même temps
+        ev(0, 0x91, 48, 80)          // basse C3 canal 1
+        ev(0, 0x90, 60, 90); ev(480, 0x80, 60, 0)
+        ev(0, 0x90, 62, 90); ev(480, 0x80, 62, 0)
+        ev(240, 0x90, 64, 90); ev(960, 0x80, 64, 0)   // silence d'une croche puis Mi blanche
+        ev(0, 0x81, 48, 0)
+        ev(0, 0xFF, 0x2F, 0)
+        val t = trk.toByteArray()
+        val f = ByteArrayOutputStream()
+        f.write("MThd".toByteArray()); f.write(byteArrayOf(0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0.toByte()))
+        f.write("MTrk".toByteArray())
+        f.write(byteArrayOf((t.size shr 24).toByte(), (t.size shr 16).toByte(), (t.size shr 8).toByte(), t.size.toByte()))
+        f.write(t)
+        return f.toByteArray()
+    }
+
+    @Test fun noteNames() {
+        assertEquals(60, NoteParsing.midiFromName("C4"))
+        assertEquals(78, NoteParsing.midiFromName("F#5"))
+        assertEquals(58, NoteParsing.midiFromName("Bb3"))
+        assertEquals(62, NoteParsing.midiFromName("Ré4"))
+        assertEquals(67, NoteParsing.midiFromName("Sol4"))
+    }
+
+    @Test fun midiMelodyExtracted() {
+        val m = MidiParser.parse(midiFile())
+        assertEquals(120, m.bpm)
+        assertEquals(listOf(60, 62, null, 64), m.notes.map { it.midi })
+        assertEquals(listOf(1.0, 1.0, 0.5, 2.0), m.notes.map { it.beats })
+    }
+
+    @Test fun transposeToFluteKey() {
+        // Do majeur -> sur une flûte en Mi, il faut +4 demi-tons : Do Ré Mi = Sa Re Ga
+        val fit = Transposer.fit(MidiParser.parse(midiFile()), flute)
+        assertEquals(4, fit.shiftSemitones)
+        assertEquals("S R _:0.5 G:2", fit.score.text)
+        assertEquals(0, fit.foldedNotes)
+    }
+
+    @Test fun outOfRangeNotesFolded() {
+        // Mélodie en Mi, mais une note très aiguë (Mi7) qui n'existe pas sur la flûte
+        val mel = Melody("t", 80, listOf(64, 66, 68, 69, 71, 100).map { MelodyNote(it, 1.0) })
+        val fit = Transposer.fit(mel, flute)
+        assertEquals(1, fit.foldedNotes)
+        assertEquals(0, fit.approximatedNotes)
+        assertTrue(fit.report().isNotBlank())
+    }
+
+    @Test fun musicXml() {
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>Petit air</work-title></work>
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions></attributes>
+      <direction><sound tempo="96"/></direction>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice></note>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note>
+      <note><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note>
+      <note><rest/><duration>1</duration><voice>1</voice></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/><voice>1</voice></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/><voice>1</voice></note>
+    </measure>
+  </part>
+</score-partwise>"""
+        val m = MusicXmlParser.parse(xml.toByteArray())
+        assertEquals("Petit air", m.title)
+        assertEquals(96, m.bpm)
+        assertEquals(listOf(64, 66, null, 71), m.notes.map { it.midi })
+        assertEquals(listOf(1.0, 0.5, 0.5, 2.0), m.notes.map { it.beats })
+        val fit = ScoreImporter.import("air.musicxml", xml.toByteArray(), flute)
+        assertEquals("S R:0.5 _:0.5 P:2", fit.score.text)
+    }
+
+    @Test fun aiAnswer() {
+        val m = AiScoreParser.parse("""```json
+{"title":"Au clair de la lune","bpm":90,"notes":[{"p":"C4","d":1},{"p":"C4","d":1},{"p":"C4","d":1},{"p":"D4","d":1},{"p":"E4","d":2},{"p":"D4","d":2},{"p":"rest","d":1}]}
+```""")
+        assertEquals("Au clair de la lune", m.title)
+        assertEquals(7, m.notes.size)
+        val fit = Transposer.fit(m, flute)
+        assertEquals("S S S R G:2 R:2 _", fit.score.text)
+    }
+
+    @Test(expected = AiScoreParser.AiException::class)
+    fun aiError() { AiScoreParser.parse("""{"error":"pas de partition"}""") }
+}

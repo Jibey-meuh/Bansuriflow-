@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val flute by vm.flute.collectAsStateWithLifecycle()
+    var showKey by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val laneSwaras = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
 
     Column(
@@ -87,5 +89,31 @@ fun SettingsScreen(vm: AppViewModel) {
             Text("Afficher le doigté pendant le jeu", Modifier.weight(1f))
             Switch(checked = s.showFingeringsInPlay, onCheckedChange = { vm.updateSettings(s.copy(showFingeringsInPlay = it)) })
         }
+
+        Text("IA (lecture de photos de partitions)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (s.geminiApiKey.isBlank()) "Aucune clé enregistrée. Elle est gratuite et sans carte bancaire."
+            else "Clé enregistrée (…${s.geminiApiKey.takeLast(4)}).",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = { showKey = true }) {
+                Text(if (s.geminiApiKey.isBlank()) "Ajouter ma clé" else "Changer la clé")
+            }
+            if (s.geminiApiKey.isNotBlank()) TextButton(onClick = { vm.updateSettings(s.copy(geminiApiKey = "")) }) { Text("Effacer") }
+        }
+        androidx.compose.material3.OutlinedTextField(
+            value = s.aiModel, onValueChange = { vm.updateSettings(s.copy(aiModel = it)) },
+            label = { Text("Modèle Gemini") }, singleLine = true,
+        )
+        Text("Laissez « gemini-3.5-flash ». En cas d'erreur « modèle introuvable », essayez « gemini-2.5-flash ».",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    if (showKey) {
+        AiKeyDialog(
+            current = s.geminiApiKey,
+            onSave = { vm.updateSettings(s.copy(geminiApiKey = it.trim())); showKey = false },
+            onClose = { showKey = false },
+        )
     }
 }

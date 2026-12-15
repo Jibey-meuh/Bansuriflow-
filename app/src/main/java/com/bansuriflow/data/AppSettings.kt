@@ -16,6 +16,10 @@ data class AppSettings(
     /** Hauteur d'un temps dans la partition défilante, en dp (plus grand = défile plus vite). */
     val pixelsPerBeat: Int = 110,
     val showFingeringsInPlay: Boolean = true,
+    /** Clé gratuite Google AI Studio, pour lire les photos de partitions. Reste sur le téléphone. */
+    val geminiApiKey: String = "",
+    /** Modèle Gemini utilisé (gratuit). */
+    val aiModel: String = "gemini-3.5-flash",
 ) {
     companion object {
         val DEFAULT_COLORS = listOf(
