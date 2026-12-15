@@ -112,4 +112,16 @@ class CoreTest {
         w.update(0.1, Swara.SA to 0)
         assertTrue(!w.isWaitingOn(0))
     }
+
+    @Test fun noteNamesFollowSetting() {
+        val sa = 64 // Mi4
+        assertEquals("Re", NoteNames.pitchName(Swara.RE, sa, NoteNaming.SARGAM))
+        assertEquals("Fa#", NoteNames.pitchName(Swara.RE, sa, NoteNaming.SOLFEGE))
+        assertEquals("F#", NoteNames.pitchName(Swara.RE, sa, NoteNaming.LETTERS))
+        assertEquals("Si", NoteNames.pitchName(Swara.PA, sa, NoteNaming.SOLFEGE))
+        assertEquals("Mi4", NoteNames.tonic(sa, NoteNaming.SOLFEGE))
+        assertEquals("Sa (Mi4)", NoteNames.tonic(sa, NoteNaming.SARGAM))
+        val notes = SargamParser.parse("S R _ S'")
+        assertEquals("Mi4  Fa#4  –  Mi5", NoteNames.preview(notes, sa, NoteNaming.SOLFEGE))
+    }
 }

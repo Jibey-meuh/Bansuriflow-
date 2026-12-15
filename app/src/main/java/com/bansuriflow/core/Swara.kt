@@ -64,6 +64,26 @@ object NoteNames {
 
     fun midiName(midi: Int) = western(midi, NoteNaming.LETTERS)
 
+    /** Nom d'une note sans octave (ex. "Re", "Fa#" ou "F#"), selon la préférence. */
+    fun pitchName(swara: Swara, saMidi: Int, naming: NoteNaming): String = when (naming) {
+        NoteNaming.SARGAM -> swara.sargam
+        else -> western(saMidi + swara.semitone, naming).trimEnd { it.isDigit() || it == '-' }
+    }
+
+    /** Nom de la note de base (Sa) de la flûte : "Sa (Mi4)" en Sargam, "Mi4" sinon. */
+    fun tonic(saMidi: Int, naming: NoteNaming): String = when (naming) {
+        NoteNaming.SARGAM -> "Sa (" + western(saMidi, NoteNaming.SOLFEGE) + ")"
+        else -> western(saMidi, naming)
+    }
+
+    /** Aperçu lisible d'une partition dans la notation choisie (silence = "·"). */
+    fun preview(notes: List<com.bansuriflow.core.ScoreNote>, saMidi: Int, naming: NoteNaming, max: Int = 16): String {
+        val shown = notes.take(max).joinToString("  ") { n ->
+            n.swara?.let { display(it, n.octave, saMidi, naming) } ?: "–"
+        }
+        return if (notes.size > max) "$shown …" else shown
+    }
+
     /** Nom affiché pour une note jouée sur la flûte (swara + octave), selon la préférence. */
     fun display(swara: Swara, octave: Int, saMidi: Int, naming: NoteNaming): String = when (naming) {
         NoteNaming.SARGAM -> swara.sargam + when (octave) {

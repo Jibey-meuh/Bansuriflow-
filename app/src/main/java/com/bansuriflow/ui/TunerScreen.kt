@@ -78,7 +78,7 @@ fun TunerScreen(vm: AppViewModel) {
         hz?.let { Text("${it.roundToInt()} Hz", style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Sa de votre flûte : ${NoteNames.western(flute.saMidi, settings.naming.takeIf { it != com.bansuriflow.core.NoteNaming.SARGAM } ?: com.bansuriflow.core.NoteNaming.SOLFEGE)} " +
+            "Note de base de votre flûte : ${NoteNames.tonic(flute.saMidi, settings.naming)} " +
                 "(${flute.saHz.roundToInt()} Hz)",
             style = MaterialTheme.typography.bodySmall,
         )

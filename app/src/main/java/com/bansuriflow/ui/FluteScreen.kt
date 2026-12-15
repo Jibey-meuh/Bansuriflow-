@@ -68,8 +68,8 @@ fun FluteScreen(vm: AppViewModel) {
         }
         item {
             Stepper(
-                "Tonalité (Sa médium)",
-                NoteNames.western(flute.saMidi, if (settings.naming == NoteNaming.LETTERS) NoteNaming.LETTERS else NoteNaming.SOLFEGE),
+                "Tonalité (note de base)",
+                NoteNames.tonic(flute.saMidi, settings.naming),
                 onMinus = { vm.updateFlute(flute.copy(saMidi = flute.saMidi - 1)) },
                 onPlus = { vm.updateFlute(flute.copy(saMidi = flute.saMidi + 1)) },
             )
@@ -89,7 +89,7 @@ fun FluteScreen(vm: AppViewModel) {
                 onPlus = { if (flute.holeCount < 10) vm.updateFlute(flute.withHoleCount(flute.holeCount + 1)) },
             )
             Text(
-                "Sa = ${flute.saHz.roundToInt()} Hz. Astuce : allumez l'écoute (bouton ci-dessous), jouez une note, " +
+                "${NoteNames.tonic(flute.saMidi, settings.naming)} = ${flute.saHz.roundToInt()} Hz. Astuce : allumez l'écoute (bouton ci-dessous), jouez une note, " +
                     "puis touchez « Étalonner » sur son doigté.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -162,10 +162,10 @@ private fun FingeringCard(
                 onChange(f.copy(holes = f.holes.toMutableList().also { it[h] = it[h].next() }))
             })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { menu = true }) { Text(f.swara.sargam) }
+                OutlinedButton(onClick = { menu = true }) { Text(NoteNames.pitchName(f.swara, flute.saMidi, naming)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     Swara.entries.forEach { s ->
-                        DropdownMenuItem(text = { Text(s.sargam) }, onClick = { onChange(f.copy(swara = s)); menu = false })
+                        DropdownMenuItem(text = { Text(NoteNames.pitchName(s, flute.saMidi, naming)) }, onClick = { onChange(f.copy(swara = s)); menu = false })
                     }
                 }
                 OutlinedButton(onClick = {

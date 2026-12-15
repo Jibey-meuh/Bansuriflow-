@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
+    val flute by vm.flute.collectAsStateWithLifecycle()
     val laneSwaras = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
 
     Column(
@@ -42,7 +43,7 @@ fun SettingsScreen(vm: AppViewModel) {
     ) {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
 
-        Text("Nom des notes", style = MaterialTheme.typography.titleMedium)
+        Text("Nom des notes (partout dans l'app)", style = MaterialTheme.typography.titleMedium)
         NoteNaming.entries.forEach { n ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(naming = n)) }) {
                 RadioButton(selected = s.naming == n, onClick = { vm.updateSettings(s.copy(naming = n)) })
@@ -64,7 +65,7 @@ fun SettingsScreen(vm: AppViewModel) {
                                 vm.updateSettings(s.copy(laneColors = s.laneColors.toMutableList().also { it[sw.lane] = next }))
                             },
                     )
-                    Text(sw.sargam, style = MaterialTheme.typography.bodySmall)
+                    Text(com.bansuriflow.core.NoteNames.pitchName(sw, flute.saMidi, s.naming), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

@@ -152,7 +152,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             // Noms des colonnes sous la ligne de jeu
             val laneNames = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
             laneNames.forEach { s ->
-                val name = NoteNames.display(s, 0, flute.saMidi, settings.naming).filter { !it.isDigit() }
+                val name = NoteNames.pitchName(s, flute.saMidi, settings.naming)
                 val layout = textMeasurer.measure(name, TextStyle(color = Color.White, fontSize = 12.sp))
                 drawText(layout, topLeft = Offset(s.lane * laneW + (laneW - layout.size.width) / 2, hitY + 10f))
             }
