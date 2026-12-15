@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "com.bansuriflow"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.bansuriflow"
