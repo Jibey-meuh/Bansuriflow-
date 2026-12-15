@@ -3,6 +3,13 @@ package com.bansuriflow.data
 import com.bansuriflow.core.NoteNaming
 import kotlinx.serialization.Serializable
 
+@Serializable
+enum class Accompaniment(val label: String) {
+    NONE("Pas de son"),
+    SYNTH("Son de flûte"),
+    SAMPLES("Mes enregistrements"),
+}
+
 /** Réglages généraux de l'application (écran "Réglages"). */
 @Serializable
 data class AppSettings(
@@ -16,6 +23,14 @@ data class AppSettings(
     /** Hauteur d'un temps dans la partition défilante, en dp (plus grand = défile plus vite). */
     val pixelsPerBeat: Int = 110,
     val showFingeringsInPlay: Boolean = true,
+    /** Métronome pendant le jeu. */
+    val metronomeOn: Boolean = false,
+    val metronomeVolume: Float = 0.6f,
+    /** Son qui accompagne la partition : aucun, flûte synthétisée, ou vos enregistrements. */
+    val accompaniment: Accompaniment = Accompaniment.NONE,
+    val accompanimentVolume: Float = 0.6f,
+    /** Nombre de temps par mesure (lignes de mesure + accent du métronome). */
+    val beatsPerBar: Int = 4,
     /** Clé gratuite Google AI Studio, pour lire les photos de partitions. Reste sur le téléphone. */
     val geminiApiKey: String = "",
     /** Modèle Gemini utilisé (gratuit). */

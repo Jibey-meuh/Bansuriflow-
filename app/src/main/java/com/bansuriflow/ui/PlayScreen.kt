@@ -1,6 +1,16 @@
 package com.bansuriflow.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.pointer.pointerInput
+import com.bansuriflow.audio.AudioOut
+import com.bansuriflow.core.BufferVoice
+import com.bansuriflow.core.FluteVoice
+import com.bansuriflow.core.SampleVoice
+import com.bansuriflow.core.Sounds
+import com.bansuriflow.data.Accompaniment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,22 +74,58 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     var speed by remember { mutableStateOf(1.0) }
     var frame by remember { mutableIntStateOf(0) }   // force le redessin à chaque image
     val textMeasurer = rememberTextMeasurer()
+    val curSettings by rememberUpdatedState(settings)
+    val curFlute by rememberUpdatedState(flute)
+    var pickLane by remember { mutableStateOf<Int?>(null) }
+    val sr = AudioOut.SAMPLE_RATE
+    val clickAccent = remember { Sounds.woodClick(sr, true) }
+    val clickNormal = remember { Sounds.woodClick(sr, false) }
+
+    /** Joue le métronome et l'accompagnement pour ce qui se passe entre deux images. */
+    fun playEvents(from: Double, to: Double) {
+        val st = curSettings
+        if (st.metronomeOn) {
+            for (b in engine.beatsCrossed(from, to)) {
+                val accent = b >= 0 && b % st.beatsPerBar == 0
+                vm.audio.mixer.add(BufferVoice(if (accent) clickAccent else clickNormal, st.metronomeVolume))
+            }
+        }
+        if (st.accompaniment != Accompaniment.NONE) {
+            for (i in engine.notesStarting(from, to)) {
+                val n = engine.notes[i].note
+                val sw = n.swara ?: continue
+                val seconds = n.beats * 60.0 / (engine.bpm * engine.speedFactor)
+                val fl = curFlute
+                val fing = fl.fingeringFor(sw, n.octave)
+                val hz = fing?.let { fl.expectedHz(it) } ?: (fl.saHz * Math.pow(2.0, (sw.semitone + 12 * n.octave) / 12.0))
+                val sample = if (st.accompaniment == Accompaniment.SAMPLES && fing != null) vm.samples.load(vm.samples.key(fing)) else null
+                vm.audio.mixer.add(
+                    if (sample != null) SampleVoice(sample, seconds * 0.95, sr, st.accompanimentVolume)
+                    else FluteVoice(hz, seconds * 0.92, sr, st.accompanimentVolume * 0.8f),
+                )
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         vm.startListening()
-        onDispose { vm.stopListening() }
+        vm.audio.start()
+        onDispose { vm.stopListening(); vm.audio.stop() }
     }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (playing && !engine.finished) {
             withFrameNanos { now ->
+                val before = engine.beat
                 engine.update((now - last) / 1e9, heard)
+                playEvents(before, engine.beat)
                 last = now
                 frame++
             }
         }
         playing = false
+        vm.audio.mixer.clear()
     }
     engine.waitMode = waitMode
     engine.speedFactor = speed
@@ -103,9 +149,44 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 Text("×$speed", color = Color.White)
             }
         }
+        // Options de son
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("♩ = ${(engine.bpm * speed).toInt()}", color = Color.White)
+            FilterChip(
+                selected = settings.metronomeOn,
+                onClick = { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) },
+                label = { Text("Métronome") },
+            )
+            OutlinedButton(onClick = {
+                val all = Accompaniment.entries
+                vm.updateSettings(settings.copy(accompaniment = all[(settings.accompaniment.ordinal + 1) % all.size]))
+            }) { Text("♪ " + settings.accompaniment.label, color = Color.White) }
+            OutlinedButton(onClick = {
+                val opts = listOf(2, 3, 4, 6)
+                vm.updateSettings(settings.copy(beatsPerBar = opts[(opts.indexOf(settings.beatsPerBar) + 1) % opts.size]))
+            }) { Text("${settings.beatsPerBar} temps / mesure", color = Color.White) }
+        }
+        if (settings.accompaniment != Accompaniment.NONE) {
+            Text(
+                "Conseil : avec des écouteurs, l'app n'entend que votre flûte." +
+                    if (settings.accompaniment == Accompaniment.SAMPLES) " Notes sans enregistrement : son de flûte." else "",
+                color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
 
         // Zone de jeu
-        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+        Canvas(
+            Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
+                // Toucher le nom d'une colonne (sous la ligne) ouvre le nuancier de cette note
+                detectTapGestures { o ->
+                    if (o.y > size.height * 0.85f) pickLane = (o.x / (size.width / Swara.LANE_COUNT.toFloat())).toInt().coerceIn(0, Swara.LANE_COUNT - 1)
+                }
+            },
+        ) {
             val lanes = Swara.LANE_COUNT
             val laneW = size.width / lanes
             val hitY = size.height * 0.85f
@@ -119,6 +200,14 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 val lit = heardNow != null && heardNow.first.lane == l
                 drawRect(c.copy(alpha = if (lit) 0.28f else 0.08f), Offset(l * laneW, 0f), Size(laneW, size.height))
                 drawLine(Color.White.copy(alpha = 0.08f), Offset(l * laneW, 0f), Offset(l * laneW, size.height))
+            }
+            // Lignes de temps (fines) et de mesure (plus marquées) : elles défilent avec les notes
+            val firstBeat = kotlin.math.ceil(beat).toInt()
+            val lastBeat = kotlin.math.floor(beat + hitY / ppb).toInt()
+            for (b in firstBeat..lastBeat) {
+                val y = hitY - ((b - beat) * ppb).toFloat()
+                val bar = b >= 0 && b % settings.beatsPerBar == 0
+                drawLine(Color.White.copy(alpha = if (bar) 0.35f else 0.10f), Offset(0f, y), Offset(size.width, y), if (bar) 3f else 1.5f)
             }
             // Ligne de jeu
             drawLine(Color.White, Offset(0f, hitY), Offset(size.width, hitY), 4f)
@@ -176,5 +265,14 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 }
             }
         }
+    }
+    pickLane?.let { lane ->
+        val sw = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)[lane]
+        ColorPickerDialog(
+            title = "Couleur de " + NoteNames.pitchName(sw, flute.saMidi, settings.naming),
+            initial = settings.laneColors[lane],
+            onPick = { c -> vm.updateSettings(settings.copy(laneColors = settings.laneColors.toMutableList().also { it[lane] = c })) },
+            onClose = { pickLane = null },
+        )
     }
 }

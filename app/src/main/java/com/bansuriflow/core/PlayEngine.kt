@@ -61,6 +61,16 @@ class PlayEngine(
         beat += dBeat
     }
 
+    /** Temps entiers franchis entre deux instants, from exclu, to inclus (pour le métronome). */
+    fun beatsCrossed(from: Double, to: Double): List<Int> {
+        if (to <= from) return emptyList()
+        return ((kotlin.math.floor(from).toInt() + 1)..kotlin.math.floor(to).toInt()).toList()
+    }
+
+    /** Notes qui commencent entre deux instants, from exclu, to inclus (pour l'accompagnement). */
+    fun notesStarting(from: Double, to: Double): List<Int> =
+        notes.indices.filter { notes[it].startBeat > from && notes[it].startBeat <= to }
+
     fun isHit(i: Int): Boolean {
         val n = notes[i]
         return n.note.swara != null && heardBeats[i] >= n.note.beats * hitRatio

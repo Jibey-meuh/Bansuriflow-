@@ -109,3 +109,26 @@ class ImportTest {
     @Test(expected = AiScoreParser.AiException::class)
     fun aiError() { AiScoreParser.parse("""{"error":"pas de partition"}""") }
 }
+
+class SoundTest {
+    @Test fun metronomeAndNoteEvents() {
+        val e = PlayEngine(SargamParser.parse("S R:2 G").timed(), bpm = 60)
+        assertEquals(listOf(-1, 0, 1), e.beatsCrossed(-2.0, 1.2))
+        assertEquals(listOf(0, 1), e.notesStarting(-0.5, 1.0))
+        assertEquals(listOf(2), e.notesStarting(1.0, 3.0))
+    }
+
+    @Test fun voicesRenderAndEnd() {
+        val sr = 8000
+        val mixer = Mixer()
+        mixer.add(BufferVoice(Sounds.woodClick(sr, true), 1f))
+        mixer.add(FluteVoice(440.0, 0.2, sr, 0.5f))
+        mixer.add(SampleVoice(FloatArray(800) { 0.1f }, 0.3, sr, 1f))  // échantillon court, note plus longue : boucle
+        val buf = FloatArray(512)
+        var maxAbs = 0f
+        repeat(20) { mixer.render(buf, buf.size); buf.forEach { maxAbs = maxOf(maxAbs, kotlin.math.abs(it)) } }
+        assertTrue(maxAbs in 0.05f..1f)
+        mixer.render(buf, buf.size)
+        assertTrue(buf.all { it == 0f })   // tout est fini après ~1,3 s
+    }
+}

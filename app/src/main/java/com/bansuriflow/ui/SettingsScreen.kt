@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val flute by vm.flute.collectAsStateWithLifecycle()
+    var pickLane by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
     var showKey by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val laneSwaras = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)
 
@@ -53,7 +54,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
 
-        Text("Couleurs des notes (touchez pour changer)", style = MaterialTheme.typography.titleMedium)
+        Text("Couleurs des notes (touchez une pastille pour ouvrir le nuancier)", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             laneSwaras.forEach { sw ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -61,11 +62,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     Box(
                         Modifier.size(38.dp).background(Color(current.toInt()), CircleShape)
                             .border(1.dp, Color.Gray, CircleShape)
-                            .clickable {
-                                val p = AppSettings.PALETTE
-                                val next = p[(p.indexOf(current) + 1) % p.size]
-                                vm.updateSettings(s.copy(laneColors = s.laneColors.toMutableList().also { it[sw.lane] = next }))
-                            },
+                            .clickable { pickLane = sw.lane },
                     )
                     Text(com.bansuriflow.core.NoteNames.pitchName(sw, flute.saMidi, s.naming), style = MaterialTheme.typography.bodySmall)
                 }
@@ -108,6 +105,14 @@ fun SettingsScreen(vm: AppViewModel) {
         )
         Text("Laissez « gemini-3.5-flash ». En cas d'erreur « modèle introuvable », essayez « gemini-2.5-flash ».",
             style = MaterialTheme.typography.bodySmall)
+    }
+    pickLane?.let { lane ->
+        ColorPickerDialog(
+            title = "Couleur de " + com.bansuriflow.core.NoteNames.pitchName(laneSwaras[lane], flute.saMidi, s.naming),
+            initial = s.laneColors[lane],
+            onPick = { c -> vm.updateSettings(s.copy(laneColors = s.laneColors.toMutableList().also { it[lane] = c })) },
+            onClose = { pickLane = null },
+        )
     }
     if (showKey) {
         AiKeyDialog(

@@ -61,6 +61,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _live = MutableStateFlow(LiveState())
     val live: StateFlow<LiveState> = _live.asStateFlow()
 
+    /** Sortie son (métronome, accompagnement, écoute des enregistrements). */
+    val audio = com.bansuriflow.audio.AudioOut()
+    val samples = com.bansuriflow.audio.SampleStore(app)
+    private val _recording = MutableStateFlow<String?>(null)  // clé de la note en cours d'enregistrement
+    val recording: StateFlow<String?> = _recording.asStateFlow()
+    private val _sampleVersion = MutableStateFlow(0)          // change quand un enregistrement change
+    val sampleVersion: StateFlow<Int> = _sampleVersion.asStateFlow()
+
+    /** Enregistre le son d'un doigté (2,5 s). Le micro d'écoute est coupé pendant ce temps. */
+    fun recordSample(f: com.bansuriflow.core.Fingering, onResult: (String?) -> Unit) {
+        if (_recording.value != null) return
+        val wasListening = listenJob?.isActive == true
+        stopListening()
+        _recording.value = samples.key(f)
+        viewModelScope.launch {
+            val err = runCatching { samples.record(f) }.getOrElse { it.message ?: "Erreur d'enregistrement" }
+            _recording.value = null
+            _sampleVersion.value++
+            if (wasListening) startListening()
+            onResult(err)
+        }
+    }
+
+    fun deleteSample(f: com.bansuriflow.core.Fingering) { samples.delete(f); _sampleVersion.value++ }
+
+    /** Fait entendre l'enregistrement d'un doigté (ou le son synthétisé s'il n'y en a pas). */
+    fun previewSample(f: com.bansuriflow.core.Fingering) {
+        audio.start()
+        val sr = com.bansuriflow.audio.AudioOut.SAMPLE_RATE
+        val data = samples.load(samples.key(f))
+        audio.mixer.add(
+            if (data != null) com.bansuriflow.core.SampleVoice(data, data.size.toDouble() / sr, sr, 0.9f)
+            else com.bansuriflow.core.FluteVoice(_flute.value.expectedHz(f), 1.2, sr, 0.6f),
+        )
+    }
+
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
     val importState: StateFlow<ImportState> = _import.asStateFlow()
     fun clearImport() { _import.value = ImportState.Idle }
@@ -155,5 +191,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _live.value = LiveState()
     }
 
-    override fun onCleared() { stopListening() }
+    override fun onCleared() { stopListening(); audio.stop() }
 }

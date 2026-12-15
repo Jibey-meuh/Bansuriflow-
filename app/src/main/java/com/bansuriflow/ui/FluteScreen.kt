@@ -51,6 +51,9 @@ fun FluteScreen(vm: AppViewModel) {
     val live by vm.live.collectAsStateWithLifecycle()
     var showExport by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    val recording by vm.recording.collectAsStateWithLifecycle()
+    val sampleVersion by vm.sampleVersion.collectAsStateWithLifecycle()
+    var recordMsg by remember { mutableStateOf<String?>(null) }
 
     fun setFingering(i: Int, f: Fingering) =
         vm.updateFlute(flute.copy(fingerings = flute.fingerings.toMutableList().also { it[i] = f }))
@@ -109,6 +112,12 @@ fun FluteScreen(vm: AppViewModel) {
             }
             HorizontalDivider()
             Text("Doigtés (touchez un trou pour le changer)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "« Enregistrer le son » : touchez, puis jouez la note pendant 2 secondes. Ces sons servent " +
+                    "d'accompagnement « Mes enregistrements » pendant le jeu.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            recordMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
         itemsIndexed(flute.fingerings) { i, f ->
             FingeringCard(
@@ -116,6 +125,12 @@ fun FluteScreen(vm: AppViewModel) {
                 liveHz = live.hz,
                 onChange = { setFingering(i, it) },
                 onDelete = { vm.updateFlute(flute.copy(fingerings = flute.fingerings.filterIndexed { j, _ -> j != i })) },
+                hasSample = sampleVersion >= 0 && vm.samples.has(f),
+                isRecording = recording == vm.samples.key(f),
+                anyRecording = recording != null,
+                onRecord = { vm.recordSample(f) { err -> recordMsg = err ?: "Son enregistré ✓" } },
+                onListen = { vm.previewSample(f) },
+                onDeleteSample = { vm.deleteSample(f) },
             )
         }
         item {
@@ -154,6 +169,12 @@ private fun FingeringCard(
     liveHz: Double?,
     onChange: (Fingering) -> Unit,
     onDelete: () -> Unit,
+    hasSample: Boolean,
+    isRecording: Boolean,
+    anyRecording: Boolean,
+    onRecord: () -> Unit,
+    onListen: () -> Unit,
+    onDeleteSample: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
@@ -194,6 +215,17 @@ private fun FingeringCard(
                 ) { Text("Étalonner") }
                 TextButton(onClick = onDelete) { Text("Suppr.") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(enabled = !anyRecording, onClick = onRecord) {
+                    Text(if (isRecording) "● Jouez la note…" else if (hasSample) "Réenregistrer" else "Enregistrer le son")
+                }
+                OutlinedButton(onClick = onListen) { Text("▶ Écouter") }
+                if (hasSample) TextButton(onClick = onDeleteSample) { Text("Effacer le son") }
+            }
+            Text(
+                if (hasSample) "Son : votre enregistrement" else "Son : flûte synthétisée (pas encore d'enregistrement)",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
