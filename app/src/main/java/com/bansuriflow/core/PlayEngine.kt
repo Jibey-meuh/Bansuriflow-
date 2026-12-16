@@ -29,6 +29,13 @@ class PlayEngine(
         waitingOnIndex = -1
     }
 
+    /** Déplace la lecture (glissement au doigt). Les notes à venir sont « remises à zéro ». */
+    fun seek(toBeat: Double) {
+        beat = toBeat.coerceIn(-2.0, maxOf(-2.0, totalBeats - 0.01))
+        waitingOnIndex = -1
+        notes.forEachIndexed { i, n -> if (n.endBeat > beat) heardBeats[i] = 0.0 }
+    }
+
     fun currentIndex(): Int = notes.indexOfFirst { beat >= it.startBeat && beat < it.endBeat }
 
     /** true si la note [i] est à jouer et qu'on l'attend (mode attente). */

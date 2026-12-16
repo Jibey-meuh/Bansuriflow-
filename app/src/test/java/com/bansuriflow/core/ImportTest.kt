@@ -301,3 +301,18 @@ class NearestFingeringTest {
         org.junit.Assert.assertEquals(f.fingeringFor(Swara.SA, Octave.MADHYA), f.nearestFingering(Swara.SA, Octave.MADHYA))
     }
 }
+
+class SeekTest {
+    @org.junit.Test
+    fun seekSkipsWithoutMissing() {
+        val notes = Score("t", 60, "S R G m P D N S'").notes.timed()
+        val e = PlayEngine(notes, 60)
+        val sc = PerformanceScorer(notes)
+        e.seek(4.0)
+        sc.seek(4.0)
+        org.junit.Assert.assertEquals(4.0, e.beat, 1e-9)
+        org.junit.Assert.assertTrue(sc.finalizeUpTo(5.0).size == 1)   // seule la note 5 (P) compte
+        org.junit.Assert.assertEquals(4, sc.summary().count)
+        e.seek(-10.0); org.junit.Assert.assertEquals(-2.0, e.beat, 1e-9)
+    }
+}

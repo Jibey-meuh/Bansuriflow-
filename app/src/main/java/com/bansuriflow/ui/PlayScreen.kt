@@ -201,6 +201,22 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     val nowFing = nowNote?.note?.swara?.let { flute.nearestFingering(it, nowNote.note.octave) }
     val nowApprox = nowNote?.note?.swara?.let { flute.fingeringFor(it, nowNote.note.octave) == null } ?: false
 
+    // ---- Glisser la partition au doigt pour avancer ou reculer ----
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var dragWasPlaying by remember { mutableStateOf(false) }
+    val dragModifier = Modifier.pointerInput(Unit) {
+        androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+            onDragStart = { dragWasPlaying = playing; playing = false; popups.clear() },
+            onDragEnd = { scorer.seek(engine.beat); frame++; if (dragWasPlaying && !engine.finished) playing = true },
+            onDragCancel = { scorer.seek(engine.beat); frame++; if (dragWasPlaying && !engine.finished) playing = true },
+        ) { change, dx ->
+            change.consume()
+            val ppb = with(density) { curSettings.pixelsPerBeat.dp.toPx() }
+            engine.seek(engine.beat - dx / ppb)
+            frame++
+        }
+    }
+
     fun togglePlay() {
         if (engine.finished) resetAll()
         if (!playing && engine.beat <= -2.0) { newAchievements.clear(); if (recordTake) vm.newTake() }
@@ -238,7 +254,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             if (fullscreen || landscape) { setFullscreen(false); activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         }
         Box(Modifier.fillMaxSize().background(bc.paper)) {
-            Canvas(Modifier.fillMaxSize().padding(top = 52.dp)) {
+            Canvas(Modifier.fillMaxSize().padding(top = 52.dp).then(dragModifier)) {
                 frame
                 drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects)
             }
@@ -331,7 +347,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 .background(bc.paper, RoundedCornerShape(14.dp)),
         ) {
             Canvas(
-                Modifier.fillMaxSize().pointerInput(Unit) {
+                Modifier.fillMaxSize().then(dragModifier).pointerInput(Unit) {
                     // Toucher une note (à l'arrêt) ouvre le nuancier de sa couleur
                     detectTapGestures { o -> if (!playing) noteRects.firstOrNull { it.first.contains(o) }?.let { pickLane = it.second } }
                 },
@@ -411,7 +427,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             }
         }
         Text(
-            "Touchez une note de la partition (à l'arrêt) pour changer sa couleur.",
+            "Faites glisser la partition au doigt pour avancer ou reculer. Touchez une note (à l'arrêt) pour changer sa couleur.",
             style = MaterialTheme.typography.bodySmall, color = bc.ink, modifier = Modifier.padding(vertical = 12.dp),
         )
     }

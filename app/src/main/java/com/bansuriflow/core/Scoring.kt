@@ -38,6 +38,7 @@ class PerformanceScorer(
     private val centsSum = DoubleArray(n)
     private val centsCount = IntArray(n)
     private val results = arrayOfNulls<NoteResult>(n)
+    private val skipped = BooleanArray(n)   // notes sautées en faisant glisser la partition
 
     var total = 0; private set
     var combo = 0; private set
@@ -45,7 +46,23 @@ class PerformanceScorer(
 
     fun reset() {
         firstHit.fill(Double.NaN); heardBeats.fill(0.0); centsSum.fill(0.0); centsCount.fill(0)
-        results.fill(null); total = 0; combo = 0; maxCombo = 0
+        results.fill(null); skipped.fill(false); total = 0; combo = 0; maxCombo = 0
+    }
+
+    /**
+     * La lecture a été déplacée à [beat] : les notes à venir sont effacées (on pourra les rejouer),
+     * celles qu'on a sautées sans les jouer ne comptent pas comme ratées.
+     */
+    fun seek(beat: Double) {
+        for (i in 0 until n) {
+            val tn = notes[i]
+            if (tn.endBeat > beat) {
+                results[i]?.let { total -= it.points }
+                results[i] = null; skipped[i] = false
+                firstHit[i] = Double.NaN; heardBeats[i] = 0.0; centsSum[i] = 0.0; centsCount[i] = 0
+            } else if (results[i] == null) skipped[i] = true
+        }
+        combo = 0
     }
 
     fun result(i: Int): NoteResult? = results.getOrNull(i)
@@ -87,7 +104,7 @@ class PerformanceScorer(
         for (i in 0 until n) {
             val tn = notes[i]
             if (tn.endBeat > beat) break
-            if (results[i] != null || tn.note.swara == null) continue
+            if (results[i] != null || tn.note.swara == null || skipped[i]) continue
             out += finalize(i)
         }
         return out
@@ -135,7 +152,7 @@ class PerformanceScorer(
         val ok = rs.filter { it.grade != Grade.MISS }
         return Summary(
             total, maxCombo, rs.count { it.grade == Grade.PERFECT }, ok.size,
-            notes.count { it.note.swara != null },
+            notes.indices.count { notes[it].note.swara != null && !skipped[it] },
             if (ok.isEmpty()) 0 else (ok.map { it.pitch }.average() * 100).roundToInt(),
             if (ok.isEmpty()) 0 else (ok.map { it.rhythm }.average() * 100).roundToInt(),
         )
