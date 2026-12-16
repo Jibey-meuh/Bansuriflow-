@@ -51,7 +51,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val scores by vm.scores.collectAsStateWithLifecycle()
     val flute by vm.flute.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<Int?>(null) }   // -1 = nouvelle partition
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var discover by remember { mutableStateOf<Int?>(null) }  // onglet ouvert de « Idées pour ma flûte »   // -1 = nouvelle partition
     val importState by vm.importState.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var photoMenu by remember { mutableStateOf(false) }
@@ -81,6 +82,10 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         item {
             Text("Partitions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
             Button(onClick = { editing = -1 }) { Text("+ Nouvelle partition") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { discover = 0 }) { Text("✨ Idées pour ma flûte") }
+                OutlinedButton(onClick = { discover = 2 }) { Text("🔎 Chercher en ligne") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Importer un fichier") }
                 Box {
@@ -150,6 +155,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             onClose = { askKey = null },
         )
     }
+
+    discover?.let { t -> DiscoverDialog(vm, t, onPlay = { i -> discover = null; onPlay(i) }, onClose = { discover = null }) }
 
     editing?.let { idx ->
         ScoreEditor(

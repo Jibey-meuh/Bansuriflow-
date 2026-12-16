@@ -25,7 +25,10 @@ object GeminiClient {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun readImage(apiKey: String, model: String, prompt: String, jpegBase64: String): String =
+    /** Pose une question en texte seul (sans image). */
+    suspend fun ask(apiKey: String, model: String, prompt: String): String = readImage(apiKey, model, prompt, null)
+
+    suspend fun readImage(apiKey: String, model: String, prompt: String, jpegBase64: String?): String =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) throw GeminiException("Ajoutez d'abord votre clé gratuite dans Réglages › IA.")
             val body = buildJsonObject {
@@ -33,7 +36,7 @@ object GeminiClient {
                     addJsonObject {
                         putJsonArray("parts") {
                             addJsonObject { put("text", prompt) }
-                            addJsonObject {
+                            if (jpegBase64 != null) addJsonObject {
                                 putJsonObject("inline_data") {
                                     put("mime_type", "image/jpeg")
                                     put("data", jpegBase64)

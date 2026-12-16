@@ -208,3 +208,43 @@ class StableExtractTest {
         org.junit.Assert.assertEquals(1.5, r.second.toDouble() / sr, 0.05)
     }
 }
+
+class AbcAndRepertoireTest {
+    @org.junit.Test
+    fun abcKeyRepeatsAndRhythm() {
+        org.junit.Assert.assertEquals(mapOf('F' to 1, 'C' to 1), AbcParser.keySignature("D"))
+        org.junit.Assert.assertEquals(mapOf('F' to 1), AbcParser.keySignature("Em"))
+        org.junit.Assert.assertEquals(mapOf('F' to 1), AbcParser.keySignature("Ador"))
+        org.junit.Assert.assertEquals(mapOf('B' to -1), AbcParser.keySignature("Gm").let { it.filterValues { v -> v < 0 }.filterKeys { k -> k == 'B' } })
+        val abc = """
+            X:1
+            T:Essai
+            M:4/4
+            L:1/8
+            K:D
+            |:DE F2 A>B c2-|c4 z4:|
+        """.trimIndent()
+        val m = AbcParser.parse(abc)
+        org.junit.Assert.assertEquals("Essai", m.title)
+        // D E F# A B C# (liée) + silence, deux fois
+        val pitches = m.notes.mapNotNull { it.midi }
+        org.junit.Assert.assertEquals(listOf(62, 64, 66, 69, 71, 73, 62, 64, 66, 69, 71, 73), pitches)
+        org.junit.Assert.assertEquals(0.75, m.notes[3].beats, 1e-9)   // A> = 1,5 croche
+        org.junit.Assert.assertEquals(0.25, m.notes[4].beats, 1e-9)
+        org.junit.Assert.assertEquals(3.0, m.notes[5].beats, 1e-9)    // c2-c4 lié
+        // 1re et 2e fins
+        val e = AbcParser.parseBody("|:C D|1 E:|2 F|", emptyMap(), 1.0).mapNotNull { it.midi }
+        org.junit.Assert.assertEquals(listOf(60, 62, 64, 60, 62, 65), e)
+    }
+
+    @org.junit.Test
+    fun suggestionsForDefaultFlute() {
+        val flute = FluteConfig()
+        val t = Repertoire.tunes(flute)
+        org.junit.Assert.assertTrue(t.size >= 7)
+        org.junit.Assert.assertTrue(t.count { it.level != Playability.NO } >= 6)
+        val s = Repertoire.scales(flute)
+        org.junit.Assert.assertTrue(s.any { it.score.title.startsWith("Bhupali") && it.level != Playability.NO })
+        s.filter { it.level != Playability.NO }.forEach { SargamParser.parse(it.score.text) }
+    }
+}
