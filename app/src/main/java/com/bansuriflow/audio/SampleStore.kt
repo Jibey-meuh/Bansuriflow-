@@ -34,13 +34,13 @@ class SampleStore(context: Context) {
     }
 
     /**
-     * Enregistre 2,5 s au micro, garde la note à partir de son attaque (2 s max), et règle le volume.
+     * Enregistre 10,5 s au micro, garde la note à partir de son attaque (10 s max), et règle le volume.
      * Renvoie un message d'erreur, ou null si tout va bien.
      */
     @SuppressLint("MissingPermission")
     suspend fun record(f: Fingering): String? = withContext(Dispatchers.IO) {
         val sr = AudioOut.SAMPLE_RATE
-        val total = (sr * 2.5).toInt()
+        val total = (sr * 10.5).toInt()
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val rec = AudioRecord(MediaRecorder.AudioSource.MIC, sr, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, 8192 * 4))
@@ -60,8 +60,8 @@ class SampleStore(context: Context) {
         val peak = data.maxOf { abs(it) }
         if (peak < 0.02f) return@withContext "Son trop faible : jouez la note plus près du téléphone."
         val start = (data.indexOfFirst { abs(it) > peak * 0.2f } - sr / 100).coerceAtLeast(0)
-        val len = minOf(sr * 2, data.size - start)
-        if (len < sr / 2) return@withContext "Note trop courte : commencez à jouer juste après avoir touché le bouton, et tenez-la 2 secondes."
+        val len = minOf(sr * 10, data.size - start)
+        if (len < sr / 2) return@withContext "Note trop courte : commencez à jouer juste après avoir touché le bouton, et tenez-la 10 secondes."
         val gain = 0.7f / peak
         val fade = sr / 200
         val out = FloatArray(len) { i ->

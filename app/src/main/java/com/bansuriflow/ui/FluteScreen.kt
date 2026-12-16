@@ -113,7 +113,7 @@ fun FluteScreen(vm: AppViewModel) {
             HorizontalDivider()
             Text("Doigtés (touchez un trou pour le changer)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "« Enregistrer le son » : touchez, puis jouez la note pendant 2 secondes. Ces sons servent " +
+                "« Enregistrer le son » : touchez, puis jouez la note pendant 10 secondes. Ces sons servent " +
                     "d'accompagnement « Mes enregistrements » pendant le jeu.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -217,7 +217,7 @@ private fun FingeringCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(enabled = !anyRecording, onClick = onRecord) {
-                    Text(if (isRecording) "● Jouez la note…" else if (hasSample) "Réenregistrer" else "Enregistrer le son")
+                    Text(if (isRecording) "● Jouez la note 10 s…" else if (hasSample) "Réenregistrer" else "Enregistrer le son")
                 }
                 OutlinedButton(onClick = onListen) { Text("▶ Écouter") }
                 if (hasSample) TextButton(onClick = onDeleteSample) { Text("Effacer le son") }
