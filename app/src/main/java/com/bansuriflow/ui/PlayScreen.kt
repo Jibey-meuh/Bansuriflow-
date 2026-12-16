@@ -187,6 +187,77 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     val nextNote = engine.notes.drop(shownIdx + 1).firstOrNull { it.note.swara != null }
     val nowFing = nowNote?.note?.swara?.let { flute.fingeringFor(it, nowNote.note.octave) }
 
+    fun togglePlay() {
+        if (engine.finished) resetAll()
+        if (!playing && engine.beat <= -2.0 && recordTake) vm.newTake()
+        playing = !playing
+    }
+
+    // ---- Paysage : la partition occupe tout l'écran ----
+    val activity = ctx as? android.app.Activity
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    var fullscreen by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        // Pendant le jeu, l'écran suit le téléphone (si la rotation auto est activée)
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    }
+    fun setFullscreen(on: Boolean) {
+        fullscreen = on
+        activity?.requestedOrientation =
+            if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+    }
+    val immersive = fullscreen || landscape
+    DisposableEffect(immersive) {
+        val w = activity?.window
+        val ctl = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (immersive) {
+            ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    if (immersive) {
+        androidx.activity.compose.BackHandler {
+            if (fullscreen || landscape) { setFullscreen(false); activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        }
+        Box(Modifier.fillMaxSize().background(bc.paper)) {
+            Canvas(Modifier.fillMaxSize().padding(top = 34.dp)) {
+                frame
+                drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects)
+            }
+            // Bandeau discret : sortir, pause, note en cours, points et combo
+            Row(
+                Modifier.fillMaxWidth().height(34.dp).background(bc.bg.copy(alpha = 0.92f)).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(onClick = {
+                    setFullscreen(false)
+                    if (landscape) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }) { Text("✕ Quitter le plein écran", color = bc.ink, fontSize = 13.sp) }
+                Button(
+                    onClick = { togglePlay() },
+                    colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp),
+                ) { Text(if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 13.sp) }
+                val sw = nowNote?.note?.swara
+                Text(
+                    (sw?.let { NoteNames.display(it, nowNote?.note?.octave ?: 0, flute.saMidi, settings.naming) } ?: "") +
+                        (nowFing?.let { " · " + holesLabel(it.holes) } ?: ""),
+                    fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = bc.ink, maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (scorer.combo >= 2) Text("Combo ×${scorer.combo}", color = bc.hot, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("${scorer.total} pts", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.num)
+            }
+        }
+        return
+    }
+
     Column(Modifier.fillMaxSize().background(bc.bg).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
         // En-tête : titre, points, combo
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -249,11 +320,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
 
         // Commandes
         Button(
-            onClick = {
-                if (engine.finished) resetAll()
-                if (!playing && engine.beat <= -2.0 && recordTake) vm.newTake()
-                playing = !playing
-            },
+            onClick = { togglePlay() },
             colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -265,6 +332,8 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.weight(1.6f))
             Seg(listOf("Début"), -1, { playing = false; resetAll() }, Modifier.weight(0.6f))
         }
+        Spacer8()
+        Seg(listOf("⤢ Partition en plein écran (paysage)"), -1, { setFullscreen(true) }, Modifier.fillMaxWidth())
         Spacer8()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
