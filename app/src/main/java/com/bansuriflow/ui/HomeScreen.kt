@@ -70,6 +70,10 @@ fun HomeScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var showAllBadges by remember { mutableStateOf(false) }
     var ideas by remember { mutableStateOf(false) }
     if (ideas) DiscoverDialog(vm, 0, onPlay = { i -> ideas = false; onPlay(i) }, onClose = { ideas = false })
+    val profiles by vm.profiles.collectAsStateWithLifecycle()
+    val activeId by vm.activeProfile.collectAsStateWithLifecycle()
+    var showProfiles by remember { mutableStateOf(false) }
+    if (showProfiles) ProfilesDialog(vm, onClose = { showProfiles = false })
 
     val xp = Progress.xp(progress)
     val level = Progress.level(xp)
@@ -89,7 +93,13 @@ fun HomeScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         Modifier.fillMaxSize().background(bc.bg).verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Ma progression", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = bc.ink)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Ma progression", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = bc.ink,
+                modifier = Modifier.weight(1f))
+            androidx.compose.material3.OutlinedButton(onClick = { showProfiles = true }) {
+                Text("👤 " + (profiles.firstOrNull { it.id == activeId }?.name ?: "Moi") + " ▾", color = bc.ink)
+            }
+        }
         Text(Progress.encouragement(progress, today), fontSize = 16.sp, color = bc.ink)
 
         // Niveau

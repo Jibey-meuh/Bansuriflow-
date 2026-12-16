@@ -48,6 +48,7 @@ object GeminiClient {
                 putJsonObject("generationConfig") {
                     put("responseMimeType", "application/json")
                     put("temperature", 0.1)
+                    put("maxOutputTokens", 16384)
                 }
             }.toString()
 

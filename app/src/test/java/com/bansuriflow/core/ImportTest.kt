@@ -297,7 +297,7 @@ class NearestFingeringTest {
         // Re komal aigu n'existe pas : on prend la note voisine la plus proche
         org.junit.Assert.assertNull(f.fingeringFor(Swara.RE_KOMAL, Octave.TAR))
         val n = f.nearestFingering(Swara.RE_KOMAL, Octave.TAR)!!
-        org.junit.Assert.assertTrue(kotlin.math.abs(n.semitonesFromSa - 13) <= 1)
+        org.junit.Assert.assertEquals(Swara.RE_KOMAL, n.swara)   // même note, autre octave
         org.junit.Assert.assertEquals(f.fingeringFor(Swara.SA, Octave.MADHYA), f.nearestFingering(Swara.SA, Octave.MADHYA))
     }
 }
@@ -314,5 +314,21 @@ class SeekTest {
         org.junit.Assert.assertTrue(sc.finalizeUpTo(5.0).size == 1)   // seule la note 5 (P) compte
         org.junit.Assert.assertEquals(4, sc.summary().count)
         e.seek(-10.0); org.junit.Assert.assertEquals(-2.0, e.beat, 1e-9)
+    }
+}
+
+class HoleByHoleOctaveTest {
+    @org.junit.Test
+    fun octaveAnchoredAndTonic() {
+        val f = FluteConfig()   // Sa = Mi4
+        val sa = List(7) { if (it < 3) HoleState.CLOSED else HoleState.OPEN }
+        // le micro entend le Sa une octave trop haut : on garde Sa médium
+        val m = HoleByHole.measure(f, f.saHz * 2, sa)
+        org.junit.Assert.assertEquals(Swara.SA, m.swara)
+        org.junit.Assert.assertEquals(Octave.MADHYA, m.octave)
+        // flûte réelle en Ré (2 demi-tons plus bas) : tonalité proposée = Ré4 (62)
+        val hz = f.saHz / Math.pow(2.0, 2 / 12.0)
+        org.junit.Assert.assertEquals(62, HoleByHole.suggestTonic(f, mapOf(sa to hz)))
+        org.junit.Assert.assertNull(HoleByHole.suggestTonic(f, mapOf(sa to f.saHz)))
     }
 }

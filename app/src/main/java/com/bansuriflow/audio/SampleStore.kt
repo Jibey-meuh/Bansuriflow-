@@ -16,8 +16,17 @@ import kotlin.math.abs
 
 /** Vos enregistrements de chaque note, rangés sur le téléphone (un petit fichier par note). */
 class SampleStore(context: Context) {
-    private val dir = File(context.filesDir, "samples").apply { mkdirs() }
+    private val root = context.filesDir
     private val cache = HashMap<String, FloatArray?>()
+    private var dir = File(root, "samples").apply { mkdirs() }
+
+    /** Chaque profil a ses propres sons. */
+    fun setProfile(id: String) {
+        dir = File(root, if (id == "default") "samples" else "samples_$id").apply { mkdirs() }
+        cache.clear()
+    }
+
+    fun deleteProfile(id: String) { if (id != "default") File(root, "samples_$id").deleteRecursively() }
 
     fun key(f: Fingering) = "${f.swara.name}_${f.octave}"
     private fun file(key: String) = File(dir, "$key.f32")

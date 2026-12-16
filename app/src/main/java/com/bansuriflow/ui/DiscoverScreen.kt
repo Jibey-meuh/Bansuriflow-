@@ -122,8 +122,12 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             runCatching {
                 if (settings.geminiApiKey.isNotBlank()) {
                     busy = "L'IA cherche des airs faciles du domaine public…"
-                    val q = "very easy beginner melodies (children's songs, old popular songs, folk songs from around the world), " +
-                        "different from: " + known.joinToString(", ")
+                    val pitches = flute.fingerings.filter { f -> f.holes.none { it == com.bansuriflow.core.HoleState.HALF } }
+                        .map { flute.saMidi + it.semitonesFromSa }.distinct().sorted()
+                        .joinToString(" ") { com.bansuriflow.core.NoteNames.midiName(it) }
+                    val q = "very easy beginner melodies (children's songs, old popular songs, folk songs from around the world) " +
+                        "with a small range, that can be played using only these pitches after transposition: $pitches. " +
+                        "Different from: " + known.joinToString(", ")
                     TuneSearch.searchAi(settings.geminiApiKey, settings.aiModel, q).mapNotNullTo(found) { it.melody }
                 } else {
                     val queries = listOf("waltz", "polka", "air", "march", "lullaby", "slow air")
@@ -138,8 +142,11 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             }.onFailure { message = it.message }
             val keep = found.filter { m ->
                 m.notes.size <= 90 && runCatching { Repertoire.evaluate(m, flute).second }.getOrNull()
-                    .let { it == Playability.EASY || it == Playability.OK }
+                    .let { it != null && it != Playability.NO }
             }
+            if (found.isNotEmpty() && keep.isEmpty() && message == null) message =
+                "J'ai trouvé ${found.size} air(s) (${found.joinToString(", ") { it.title }}), mais il leur manque des notes sur votre flûte. " +
+                    "Vérifiez « Ma flûte » : il faut au moins une octave complète de Sa à Sa'."
             vm.addExtraTunes(keep.map { Repertoire.toCSargam(it) })
             if (message == null) message = if (keep.isEmpty()) "Pas de nouvel air jouable trouvé cette fois. Réessayez : la recherche change à chaque fois."
                 else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} facile${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓" +

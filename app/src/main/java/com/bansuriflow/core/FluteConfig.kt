@@ -56,6 +56,9 @@ data class FluteConfig(
      */
     fun nearestFingering(swara: Swara, octave: Int): Fingering? = fingeringFor(swara, octave) ?: run {
         val target = swara.semitone + 12 * octave
+        // Même note à une autre octave d'abord (c'est le même doigté, souffle différent)
+        fingerings.filter { it.swara == swara }.minByOrNull { kotlin.math.abs(it.octave - octave) * 10 + (if (it.breath == Breath.STRONG) 1 else 0) }
+            ?.let { return@run it }
         fingerings.minByOrNull { kotlin.math.abs(it.semitonesFromSa - target) * 10 + (if (it.breath == Breath.STRONG) 1 else 0) }
     }
 

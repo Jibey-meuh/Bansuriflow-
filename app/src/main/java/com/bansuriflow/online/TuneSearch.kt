@@ -81,10 +81,11 @@ object TuneSearch {
 
     private val AI_PROMPT = """You help a beginner bansuri flute player find well-known melodies.
 The user searches for: "%s".
-Return up to 5 matching melodies that are in the PUBLIC DOMAIN only (traditional or folk songs, children's songs,
+Return up to 4 matching melodies that are in the PUBLIC DOMAIN only (traditional or folk songs, children's songs,
 hymns, classical works by composers who died more than 70 years ago). Never return copyrighted songs:
 if the search names one, return public-domain melodies with a similar mood instead and say so in "why".
-For each melody give the main tune (first verse or first theme, at most 64 notes), accurately.
+For each melody give the main tune (first verse or first theme, at most 40 notes), accurately.
+Keep the JSON compact (no comments, no extra fields).
 Answer with JSON only:
 {"tunes": [{"title": "<usual French title if any>", "why": "<one short sentence in French: origin, why it matches>",
  "bpm": 90, "notes": [{"p": "C4", "d": 1}, {"p": "rest", "d": 0.5}]}]}

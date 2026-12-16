@@ -111,6 +111,16 @@ fun FluteScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+            // Vérification : il manque des notes essentielles ?
+            val missing = com.bansuriflow.core.DefaultFingerings.forHoles(flute.holeCount)
+                .filter { d -> d.breath == Breath.NORMAL && d.octave == Octave.MADHYA && flute.fingeringFor(d.swara, d.octave) == null }
+            if (missing.isNotEmpty()) Text(
+                "⚠ Il manque ${missing.size} note(s) du médium : " +
+                    missing.joinToString(", ") { NoteNames.display(it.swara, it.octave, flute.saMidi, settings.naming) } +
+                    ". Les partitions afficheront la note la plus proche. Vérifiez la tonalité, relancez « Enregistrer ma flûte trou par trou », " +
+                    "ou touchez « Doigtés par défaut » en bas.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            )
             HorizontalDivider()
             Text("Doigtés (touchez un trou pour le changer)", style = MaterialTheme.typography.titleMedium)
             Text(

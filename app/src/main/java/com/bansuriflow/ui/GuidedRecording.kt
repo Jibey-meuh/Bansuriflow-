@@ -78,6 +78,8 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
     var steady by remember { mutableStateOf(0f) }
     var current by remember { mutableStateOf<Fingering?>(null) }
     val results = remember { mutableStateListOf<String>() }
+    val measuredHz = remember { androidx.compose.runtime.mutableStateMapOf<List<HoleState>, Double>() }
+    var tonicDone by remember { mutableStateOf(false) }
 
     val total = steps.size
     val finished = step >= total
@@ -122,6 +124,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
         }
         val hz = readings.sorted()[readings.size / 2]
         val measured = HoleByHole.measure(vm.flute.value, hz, holes)
+        measuredHz[holes] = hz
         current = measured
         message = null
         phase = GuidePhase.RECORD
@@ -176,6 +179,26 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                 )
 
                 if (finished || holes == null) {
+                    // La note du doigté « Sa » ne correspond pas à la tonalité réglée : on propose de corriger
+                    val suggestion = if (tonicDone) null else HoleByHole.suggestTonic(flute, measuredHz)
+                    if (suggestion != null) {
+                        Text(
+                            "D'après vos mesures, votre flûte est en " +
+                                NoteNames.western(suggestion, settings.naming) + " (Sa = 3 trous bouchés), " +
+                                "alors que l'app est réglée en " + NoteNames.western(flute.saMidi, settings.naming) + ".",
+                            color = bc.hot, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                        )
+                        Button(
+                            onClick = {
+                                // Nouvelle tonalité, puis on renomme les notes mesurées en conséquence
+                                var fl = vm.flute.value.copy(saMidi = suggestion, saCents = 0)
+                                for ((h, hz) in measuredHz) fl = HoleByHole.applyTo(fl, HoleByHole.measure(fl, hz, h)).first
+                                vm.updateFlute(fl)
+                                tonicDone = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
+                        ) { Text("Régler ma flûte en " + NoteNames.western(suggestion, settings.naming)) }
+                    } else if (tonicDone) Text("Tonalité corrigée ✓", color = holeColor(3), fontWeight = FontWeight.Bold)
                     Text(
                         "Bravo ! Vos doigtés de « Ma flûte » ont été mis à jour avec les notes mesurées, " +
                             "et chaque son est gardé pour l'accompagnement « Mes enregistrements ».",

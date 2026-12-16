@@ -99,7 +99,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sortie son (métronome, accompagnement, écoute des enregistrements). */
     val audio = com.bansuriflow.audio.AudioOut()
-    val samples = com.bansuriflow.audio.SampleStore(app)
+    val samples = com.bansuriflow.audio.SampleStore(app).apply { setProfile(storage.profile) }
+
+    // ---------- Profils ----------
+    private val _profiles = MutableStateFlow(storage.loadProfiles())
+    val profiles: StateFlow<List<com.bansuriflow.data.Profile>> = _profiles.asStateFlow()
+    private val _activeProfile = MutableStateFlow(storage.profile)
+    val activeProfile: StateFlow<String> = _activeProfile.asStateFlow()
+
+    /** Passe sur un autre profil : sa flûte, ses partitions, ses sons et sa progression. */
+    fun switchProfile(id: String) {
+        if (_profiles.value.none { it.id == id }) return
+        stopListening()
+        storage.profile = id
+        _activeProfile.value = id
+        _flute.value = storage.loadFlute()
+        _scores.value = storage.loadScores()
+        _progress.value = storage.loadProgress()
+        _extraTunes.value = storage.loadExtraTunes()
+        samples.setProfile(id)
+        _sampleVersion.value++
+    }
+
+    /** Crée un profil (avec une copie de la flûte actuelle, ou une flûte par défaut) et passe dessus. */
+    fun addProfile(name: String, copyFlute: Boolean) {
+        val id = "p" + System.currentTimeMillis()
+        storage.initProfile(id, if (copyFlute) _flute.value else FluteConfig(), com.bansuriflow.core.SampleScores.all)
+        val l = _profiles.value + com.bansuriflow.data.Profile(id, name.trim().ifBlank { "Profil ${_profiles.value.size + 1}" })
+        _profiles.value = l; storage.saveProfiles(l)
+        switchProfile(id)
+    }
+
+    fun renameProfile(id: String, name: String) {
+        val l = _profiles.value.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it }
+        _profiles.value = l; storage.saveProfiles(l)
+    }
+
+    /** Supprime un profil (pas le profil actif). */
+    fun deleteProfile(id: String) {
+        if (id == _activeProfile.value || _profiles.value.size <= 1) return
+        storage.deleteProfileData(id); samples.deleteProfile(id)
+        val l = _profiles.value.filter { it.id != id }
+        _profiles.value = l; storage.saveProfiles(l)
+    }
     private val _recording = MutableStateFlow<String?>(null)  // clé de la note en cours d'enregistrement
     val recording: StateFlow<String?> = _recording.asStateFlow()
     private val _sampleVersion = MutableStateFlow(0)          // change quand un enregistrement change
