@@ -16,6 +16,8 @@ data class AppSettings(
     val naming: NoteNaming = NoteNaming.SARGAM,
     /** Une couleur par colonne : Sa, Re, Ga, Ma, Pa, Dha, Ni (format 0xAARRGGBB). */
     val laneColors: List<Long> = DEFAULT_COLORS,
+    /** Colonnes dont vous avez choisi la couleur. Les autres suivent l'arc-en-ciel : grave = rouge, aigu = violet. */
+    val customLanes: Set<Int> = emptySet(),
     /** Volume minimum pour qu'un son soit analysé (évite de réagir au bruit). */
     val minRms: Double = 0.01,
     /** Écart de justesse toléré pour reconnaître une note, en cents. */
@@ -36,6 +38,13 @@ data class AppSettings(
     /** Modèle Gemini utilisé (gratuit). */
     val aiModel: String = "gemini-3.5-flash",
 ) {
+    /** Choisit la couleur d'une colonne (elle ne suit plus l'arc-en-ciel automatique). */
+    fun withLaneColor(lane: Int, c: Long) =
+        copy(laneColors = laneColors.toMutableList().also { it[lane] = c }, customLanes = customLanes + lane)
+
+    /** Revient à l'arc-en-ciel automatique pour toutes les notes. */
+    fun withDefaultColors() = copy(laneColors = DEFAULT_COLORS, customLanes = emptySet())
+
     companion object {
         val DEFAULT_COLORS = listOf(
             0xFFE53935, // Sa  rouge

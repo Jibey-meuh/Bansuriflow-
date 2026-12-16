@@ -23,7 +23,11 @@ class Storage(context: Context) {
     fun loadScores(): List<Score> = load("scores") { SampleScores.all }
     fun saveScores(s: List<Score>) = save("scores", s)
 
-    fun loadSettings(): AppSettings = load("settings") { AppSettings() }
+    fun loadSettings(): AppSettings = load("settings") { AppSettings() }.let { s ->
+        // Anciennes versions : une couleur changée à la main reste la vôtre
+        if (s.customLanes.isNotEmpty()) s
+        else s.copy(customLanes = s.laneColors.indices.filter { s.laneColors[it] != AppSettings.DEFAULT_COLORS.getOrNull(it) }.toSet())
+    }
     fun saveSettings(s: AppSettings) = save("settings", s)
 
     /** Export / import de la configuration de la flûte (pour la partager ou la sauvegarder). */

@@ -32,8 +32,17 @@ import com.bansuriflow.core.Octave
 import com.bansuriflow.core.Swara
 import com.bansuriflow.data.AppSettings
 
-/** Couleur d'une note : couleur de sa colonne, plus claire à l'aigu, plus sombre au grave. */
+/**
+ * Couleur d'une note. Par défaut, arc-en-ciel selon la hauteur : plus la note est grave, plus elle est
+ * chaude (rouge, orange), plus elle est aiguë, plus elle va vers le bleu et le violet.
+ * Si vous avez choisi la couleur de cette note dans le nuancier, c'est la vôtre (plus claire à l'aigu, plus foncée au grave).
+ */
 fun noteColor(swara: Swara, octave: Int, settings: AppSettings): Color {
+    if (swara.lane !in settings.customLanes) {
+        val rel = swara.semitone + 12 * octave          // de Ma grave (-7) à Pa aigu (+19)
+        val t = ((rel + 7) / 26f).coerceIn(0f, 1f)
+        return Color.hsl(t * 285f, 0.78f, 0.52f)
+    }
     val base = Color(settings.laneColors.getOrElse(swara.lane) { 0xFFFFFFFF }.toInt())
     return when {
         octave >= Octave.TAR -> lerp(base, Color.White, 0.35f)

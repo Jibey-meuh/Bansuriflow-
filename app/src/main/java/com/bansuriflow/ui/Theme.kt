@@ -48,14 +48,18 @@ val DarkBansuri = BansuriColors(
     line = Color(0xFF5D3A56),
 )
 
-/** Couleurs arc-en-ciel des trous, de l'embouchure vers le bas (comme sur la flûte dessinée). */
+/**
+ * Couleurs arc-en-ciel des trous, de l'embouchure vers le bas (comme sur la flûte dessinée).
+ * Le trou du bas, qui donne les notes les plus graves, est rouge ; celui de l'embouchure tire vers le violet.
+ * La pastille d'une note prend la couleur de son dernier trou bouché : grave = chaud, aigu = froid.
+ */
 val HoleRainbow = listOf(
-    Color(0xFFE53935), Color(0xFFFB8C00), Color(0xFFFDD835), Color(0xFF43A047),
-    Color(0xFF1E88E5), Color(0xFF3949AB), Color(0xFF8E24AA), Color(0xFFD81B60),
+    Color(0xFF8E24AA), Color(0xFF3949AB), Color(0xFF1E88E5), Color(0xFF43A047),
+    Color(0xFFFDD835), Color(0xFFFB8C00), Color(0xFFE53935), Color(0xFFD81B60),
 )
 /** Couleur du texte lisible sur chaque couleur de trou. */
 val HoleRainbowText = listOf(
-    Color.White, Color(0xFF2D0F2A), Color(0xFF2D0F2A), Color.White, Color.White, Color.White, Color.White, Color.White,
+    Color.White, Color.White, Color.White, Color.White, Color(0xFF2D0F2A), Color(0xFF2D0F2A), Color.White, Color.White,
 )
 
 fun holeColor(i: Int) = HoleRainbow[Math.floorMod(i, HoleRainbow.size)]

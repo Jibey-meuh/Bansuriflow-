@@ -45,7 +45,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -231,7 +233,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
 
         // Partition qui défile
         Box(
-            Modifier.fillMaxWidth().height(210.dp).padding(vertical = 8.dp)
+            Modifier.fillMaxWidth().height(240.dp).padding(vertical = 8.dp)
                 .background(bc.paper, RoundedCornerShape(14.dp)),
         ) {
             Canvas(
@@ -323,8 +325,8 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
         val sw = listOf(Swara.SA, Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI)[lane]
         ColorPickerDialog(
             title = "Couleur de " + NoteNames.pitchName(sw, flute.saMidi, settings.naming),
-            initial = settings.laneColors[lane],
-            onPick = { c -> vm.updateSettings(settings.copy(laneColors = settings.laneColors.toMutableList().also { it[lane] = c })) },
+            initial = noteColor(sw, 0, settings).toArgb().toLong() and 0xFFFFFFFFL,
+            onPick = { c -> vm.updateSettings(settings.withLaneColor(lane, c)) },
             onClose = { pickLane = null },
         )
     }
@@ -376,7 +378,27 @@ private fun NextCard(note: com.bansuriflow.core.ScoreNote?, flute: com.bansurifl
     }
 }
 
-/** Dessine la partition qui défile, ses notes lumineuses et les textes de points. */
+// Glyphes de la page « Accompagnement à la flûte » (unités de police, y vers le haut)
+private const val CLEF_PATH = "M434 2Q464 -103 464 -170Q464 -223 427 -257Q390 -291 337 -291Q287 -291 250 -262Q213 -232 213 -190Q213 -160 234 -134Q254 -107 284 -107Q313 -107 332 -128Q350 -150 350 -178Q350 -240 280 -240Q298 -268 338 -268Q353 -268 368 -264Q384 -259 401 -248Q418 -237 428 -214Q439 -190 439 -157Q439 -136 411 -6Q389 -12 356 -12Q259 -12 190 60Q120 132 120 232Q120 267 132 303Q143 339 158 366Q172 394 200 428Q229 463 248 484Q268 504 303 539Q280 621 280 689Q280 779 313 840Q346 900 379 900Q389 900 402 887Q414 874 426 851Q438 828 446 790Q455 753 455 710Q455 551 342 447L368 329Q384 332 397 332Q458 332 500 282Q542 233 542 162Q542 44 434 2ZM426 746Q426 801 394 801Q358 801 333 748Q308 695 308 630Q308 588 321 557Q359 580 392 640Q426 699 426 746ZM498 128Q498 183 466 216Q434 249 383 249L428 23Q498 52 498 128ZM407 17 361 247Q334 241 312 214Q289 187 289 158Q289 143 295 128Q301 114 310 104Q318 94 327 86Q336 78 342 74Q348 71 348 71L340 66Q307 75 278 106Q248 137 248 184Q248 231 278 270Q307 310 343 323L325 430Q168 299 168 177Q168 104 223 55Q278 6 348 6Q365 6 407 17Z"
+private const val SHARP_PATH = "M365 24 319 6V-193L275 -209V-10L138 -63V-262L94 -279V-80L50 -96V0L94 17V262L50 245V341L94 358V589L138 606V376L275 429V659L319 675V446L365 464V366L319 348V104L365 122ZM275 88V332L138 279V34Z"
+private val clefPath by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(CLEF_PATH).toPath() }
+private val sharpPath by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(SHARP_PATH).toPath() }
+
+/** Lettre (0 = Do … 6 = Si) et dièse, pour chaque demi-ton. */
+private val LETTER = intArrayOf(0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)
+private val SHARP = booleanArrayOf(false, true, false, true, false, false, true, false, true, false, true, false)
+/** Degré sur la portée (Mi4, 1re ligne = 30 ; Fa5, 5e ligne = 38). */
+private fun staffStep(midi: Int) = LETTER[Math.floorMod(midi, 12)] + 7 * (Math.floorDiv(midi, 12) - 1)
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.glyph(path: Path, x: Float, y: Float, k: Float, color: Color) {
+    withTransform({ translate(x, y); scale(k, -k, Offset.Zero) }) { drawPath(path, color) }
+}
+
+/**
+ * Dessine la partition qui défile, comme dans « Accompagnement à la flûte » : une portée en clé de sol,
+ * des bandes pastel pour la durée de chaque note, et la pastille du nombre de trous bouchés
+ * posée à la hauteur de la note sur la portée. Plus les notes lumineuses et les textes de points.
+ */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
     engine: PlayEngine,
     scorer: PerformanceScorer,
@@ -390,92 +412,166 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
     noteRects: ArrayList<Pair<Rect, Int>>,
 ) {
     noteRects.clear()
+    val ink = bc.ink
     val ppb = settings.pixelsPerBeat.dp.toPx()
-    val px = size.width * PLAYHEAD
     val beat = engine.beat
+    fun midiOf(sw: Swara, oct: Int) = flute.saMidi + sw.semitone + 12 * oct
+
+    // Portée : on choisit l'interligne pour que toutes les notes du morceau tiennent
+    val steps = engine.notes.mapNotNull { n -> n.note.swara?.let { staffStep(midiOf(it, n.note.octave)) } }
+    val stepHi = maxOf(steps.maxOrNull() ?: 38, 39)
+    val stepLo = minOf(steps.minOrNull() ?: 30, 29)
+    val topM = 26.dp.toPx(); val botM = 22.dp.toPx()
+    val s = ((size.height - topM - botM) / ((stepHi - stepLo) / 2f + 1.8f)).coerceAtMost(16.dp.toPx())
+    val y0 = topM + 0.9f * s + (stepHi - 38) * s / 2f      // ligne du haut (Fa5)
+    val yb = y0 + 4 * s                                      // ligne du bas (Mi4)
+    fun yOf(step: Int) = y0 + (38 - step) * s / 2f
+    val pr = 0.82f * s                                       // rayon de la pastille
+    val top = 22.dp.toPx(); val bottom = size.height - 4.dp.toPx()
+
+    // Cartouche fixe à gauche : clé de sol + chiffrage
+    val kc = 7.4f * s / 1191f
+    val xk = 6.dp.toPx() + 3.42f * s
+    val panelW = xk + 2.2f * s
+    val px = maxOf(size.width * PLAYHEAD, panelW + 26.dp.toPx())
     fun xOf(b: Double) = px + ((b - beat) * ppb).toFloat()
 
-    // Hauteur des notes : de la plus grave (en bas) à la plus aiguë (en haut)
-    val rels = engine.notes.mapNotNull { n -> n.note.swara?.let { it.semitone + 12 * n.note.octave } }
-    val lo = (rels.minOrNull() ?: 0) - 1
-    val hi = (rels.maxOrNull() ?: 12) + 1
-    val top = 30.dp.toPx()
-    val bottom = size.height - 34.dp.toPx()
-    fun yOf(rel: Int) = top + (hi - rel).toFloat() / (hi - lo).coerceAtLeast(1) * (bottom - top)
-    val noteH = ((bottom - top) / (hi - lo + 1) * 2.2f).coerceIn(20.dp.toPx(), 40.dp.toPx())
-
-    // Lignes de temps et de mesure
+    // Lignes de temps (fines) et numéros de mesure
     val firstB = kotlin.math.ceil(beat - px / ppb).toInt()
     val lastB = kotlin.math.floor(beat + (size.width - px) / ppb).toInt()
     for (b in firstB..lastB) {
         val x = xOf(b.toDouble())
-        val bar = b >= 0 && b % settings.beatsPerBar == 0
-        drawLine(if (bar) bc.ink.copy(alpha = 0.4f) else bc.line.copy(alpha = 0.7f), Offset(x, 22.dp.toPx()), Offset(x, size.height - 4.dp.toPx()),
-            if (bar) 1.5.dp.toPx() else 1.dp.toPx())
-        if (bar) {
-            val l = tm.measure("${b / settings.beatsPerBar + 1}", TextStyle(color = bc.ink.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Bold))
-            drawText(l, topLeft = Offset(x + 3.dp.toPx(), 4.dp.toPx()))
-        }
+        drawLine(bc.line.copy(alpha = 0.7f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
     }
 
     val cur = engine.currentIndex()
     val next = engine.notes.indices.firstOrNull { it > cur && engine.notes[it].note.swara != null && engine.notes[it].startBeat >= beat }
     val pulse = (0.5 + 0.5 * kotlin.math.sin(nowNanos / 1e9 * 9.0)).toFloat()
 
+    // Bandes pastel (durée de chaque note), avec halo quand la note est bien jouée
     engine.notes.forEachIndexed { i, tn ->
         val sw = tn.note.swara ?: return@forEachIndexed
         val x0 = xOf(tn.startBeat) + 1.dp.toPx()
         val x1 = xOf(tn.endBeat) - 2.dp.toPx()
         if (x1 < 0 || x0 > size.width) return@forEachIndexed
-        val rel = sw.semitone + 12 * tn.note.octave
-        val cy = yOf(rel)
-        val r = Rect(x0, cy - noteH / 2, x1, cy + noteH / 2)
+        val r = Rect(x0, top, x1, bottom)
         noteRects += r to sw.lane
         val color = noteColor(sw, tn.note.octave, settings)
         val res = scorer.result(i)
         val isCur = i == cur
         val liveOk = isCur && heard == (sw to tn.note.octave)
         val q = (res?.quality ?: if (liveOk) 0.6 + 0.4 * pulse else 0.0).toFloat()
-
-        // Halo lumineux : plus la note est bien jouée, plus elle brille
         if (q > 0f) for (k in 3 downTo 1) {
-            val g = k * 5.dp.toPx() * (0.5f + q)
+            val g = k * 4.dp.toPx() * (0.5f + q)
             drawRoundRect(color.copy(alpha = (0.10f + 0.16f * q) / k), Offset(r.left - g, r.top - g), Size(r.width + 2 * g, r.height + 2 * g), CornerRadius(8.dp.toPx() + g))
         }
-        val missed = res?.grade == Grade.MISS
         val fillA = when {
-            missed -> 0.18f
-            res != null -> 0.45f + 0.55f * q
+            res?.grade == Grade.MISS -> 0.18f
+            res != null -> 0.40f + 0.55f * q
             isCur -> 0.62f
             else -> 0.38f
         }
         drawRoundRect(color.copy(alpha = fillA), r.topLeft, r.size, CornerRadius(8.dp.toPx()))
-        if (res != null && q >= 0.85f) drawRoundRect(Color.White.copy(alpha = 0.55f), r.topLeft, r.size, CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
-        if (isCur) drawRoundRect(bc.ink, r.topLeft, r.size, CornerRadius(8.dp.toPx()), style = Stroke(3.dp.toPx()))
-        else if (i == next) drawRoundRect(bc.ink, r.topLeft, r.size, CornerRadius(8.dp.toPx()),
+        if (res != null && q >= 0.85f) drawRoundRect(Color.White.copy(alpha = 0.6f), r.topLeft, r.size, CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
+        if (isCur) drawRoundRect(ink, r.topLeft, r.size, CornerRadius(8.dp.toPx()), style = Stroke(3.dp.toPx()))
+        else if (i == next) drawRoundRect(ink, r.topLeft, r.size, CornerRadius(8.dp.toPx()),
             style = Stroke(2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))))
-
-        // Nom de la note
-        val name = NoteNames.pitchName(sw, flute.saMidi, settings.naming)
-        val l = tm.measure(name, TextStyle(color = Color(0xFF2D0F2A), fontSize = 14.sp, fontFamily = Baloo, fontWeight = FontWeight.Bold))
-        if (r.width > l.size.width + 6) drawText(l, topLeft = Offset(r.left + 6.dp.toPx(), cy - l.size.height / 2f))
         if (res != null && res.grade == Grade.PERFECT) {
-            val st = tm.measure("★", TextStyle(color = bc.num, fontSize = 14.sp))
-            drawText(st, topLeft = Offset(r.right - st.size.width - 3.dp.toPx(), r.top - st.size.height * 0.6f))
+            val st = tm.measure("★", TextStyle(color = bc.num, fontSize = 15.sp))
+            drawText(st, topLeft = Offset(r.right - st.size.width - 3.dp.toPx(), r.top + 2.dp.toPx()))
         }
+    }
 
+    // Portée et barres de mesure
+    for (l in 0..4) drawLine(ink.copy(alpha = 0.85f), Offset(0f, y0 + l * s), Offset(size.width, y0 + l * s), 1.3f.dp.toPx() * 0.8f)
+    for (b in firstB..lastB) {
+        if (b < 0 || b % settings.beatsPerBar != 0) continue
+        val x = xOf(b.toDouble())
+        drawLine(ink, Offset(x, y0), Offset(x, yb), 1.6f.dp.toPx() * 0.8f)
+        val l = tm.measure("${b / settings.beatsPerBar + 1}", TextStyle(color = ink.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Mukta))
+        drawText(l, topLeft = Offset(x - l.size.width / 2f, y0 - 0.9f * s - l.size.height))
+    }
+    val endX = xOf(engine.notes.lastOrNull()?.endBeat ?: 0.0)
+    if (endX in 0f..size.width) {
+        drawLine(ink, Offset(endX - 5.dp.toPx(), y0), Offset(endX - 5.dp.toPx(), yb), 1.3f.dp.toPx())
+        drawLine(ink, Offset(endX, y0), Offset(endX, yb), 0.45f * s)
+    }
+
+    // Notes : pastille (nombre de trous) posée à la hauteur de la note, avec sa hampe
+    engine.notes.forEachIndexed { i, tn ->
+        val x0 = xOf(tn.startBeat)
+        if (xOf(tn.endBeat) < 0 || x0 > size.width + pr) return@forEachIndexed
+        val d = tn.note.beats
+        val sw = tn.note.swara
+        if (sw == null) {
+            // Silence : petit pavé sur la ligne du milieu
+            val cx = x0 + pr + 4.dp.toPx()
+            drawRect(ink, Offset(cx - 0.6f * s, y0 + 2 * s - (if (d >= 2) 0.5f * s else 0f)), Size(1.2f * s, 0.5f * s))
+            return@forEachIndexed
+        }
+        val midi = midiOf(sw, tn.note.octave)
+        val step = staffStep(midi)
+        val cy = yOf(step)
+        val cx = x0 + pr + 5.dp.toPx()
+        // Lignes supplémentaires
+        val ledgerW = pr * 1.5f
+        var ls = 28; while (ls >= step) { drawLine(ink, Offset(cx - ledgerW, yOf(ls)), Offset(cx + ledgerW, yOf(ls)), 1.3f.dp.toPx()); ls -= 2 }
+        ls = 40; while (ls <= step) { drawLine(ink, Offset(cx - ledgerW, yOf(ls)), Offset(cx + ledgerW, yOf(ls)), 1.3f.dp.toPx()); ls += 2 }
+        // Hampe (pas pour les rondes) et crochets (croches, doubles croches)
+        val up = step <= 34
+        if (d < 4) {
+            val sx = if (up) cx + pr * 0.92f else cx - pr * 0.92f
+            val ey = cy + (if (up) -3.6f else 3.6f) * s
+            drawLine(ink, Offset(sx, cy), Offset(sx, ey), maxOf(1.2f, 0.11f * s))
+            val flags = when { d <= 0.25 -> 2; d <= 0.5 -> 1; else -> 0 }
+            for (fI in 0 until flags) {
+                val fy = ey + (if (up) 1 else -1) * fI * 0.8f * s
+                val path = Path().apply {
+                    moveTo(sx, fy)
+                    quadraticTo(sx + 1.2f * s, fy + (if (up) 1 else -1) * 0.9f * s, sx + 0.9f * s, fy + (if (up) 1 else -1) * 2.0f * s)
+                }
+                drawPath(path, ink, style = Stroke(maxOf(1.5f, 0.16f * s)))
+            }
+        }
+        // Dièse
+        if (SHARP[Math.floorMod(midi, 12)]) {
+            val ks = 2.4f * s / 954f
+            glyph(sharpPath, cx - pr - 0.3f * s - 365 * ks, cy + 198 * ks, ks, ink)
+        }
         // Pastille : nombre de trous bouchés, couleur du dernier trou bouché
         val f = flute.fingeringFor(sw, tn.note.octave)
-        val cx = (x0 + 12.dp.toPx()).coerceAtMost((x0 + x1) / 2)
-        val by = size.height - 16.dp.toPx()
         val (txt, last) = f?.let { holesBadge(it.holes) } ?: ("?" to -1)
         val bcol = if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
-        drawCircle(bcol, 11.dp.toPx(), Offset(cx, by))
-        drawCircle(Color(0xFF2D0F2A).copy(alpha = 0.55f), 11.dp.toPx(), Offset(cx, by), style = Stroke(1.2f))
+        val res = scorer.result(i)
+        if (res != null && res.grade != Grade.MISS) {
+            drawCircle(bcol.copy(alpha = 0.25f + 0.35f * res.quality.toFloat()), pr * (1.3f + 0.4f * res.quality.toFloat()), Offset(cx, cy))
+        }
+        drawCircle(bcol, pr, Offset(cx, cy))
+        // Blanche / ronde : contour épais, comme une tête de note creuse
+        drawCircle(ink.copy(alpha = if (d >= 2) 1f else 0.55f), pr, Offset(cx, cy), style = Stroke(if (d >= 2) maxOf(2f, 0.2f * s) else 1.2f))
         val tc = if (last >= 0) HoleRainbowText[last % HoleRainbowText.size] else Color(0xFF2D0F2A)
-        val bl = tm.measure(txt + if (f?.breath == Breath.STRONG) "↑" else "", TextStyle(color = tc, fontSize = 12.sp, fontFamily = Baloo, fontWeight = FontWeight.Bold))
-        drawText(bl, topLeft = Offset(cx - bl.size.width / 2f, by - bl.size.height / 2f))
+        val bl = tm.measure(txt + if (f?.breath == Breath.STRONG) "↑" else "",
+            TextStyle(color = tc, fontSize = (pr * 1.15f / density / fontScale).sp, fontFamily = Baloo, fontWeight = FontWeight.Bold))
+        drawText(bl, topLeft = Offset(cx - bl.size.width / 2f, cy - bl.size.height / 2f))
+        // Point de durée (noire pointée, blanche pointée)
+        if (d == 1.5 || d == 3.0 || d == 0.75) drawCircle(ink, 0.18f * s, Offset(cx + pr + 0.45f * s, cy - (if (step % 2 == 0) 0.5f * s else 0f)))
+        // Nom de la note, en bas de sa bande
+        val name = NoteNames.pitchName(sw, flute.saMidi, settings.naming)
+        val nl = tm.measure(name, TextStyle(color = Color(0xFF2D0F2A), fontSize = 12.sp, fontFamily = Baloo, fontWeight = FontWeight.Bold))
+        if (xOf(tn.endBeat) - x0 > nl.size.width + 4) drawText(nl, topLeft = Offset(x0 + 4.dp.toPx(), bottom - nl.size.height - 1.dp.toPx()))
     }
+
+    // Cartouche fixe : fond papier, portée, clé de sol, chiffrage
+    drawRect(Color.Black.copy(alpha = 0.12f), Offset(panelW, 0f), Size(5.dp.toPx(), size.height))
+    drawRect(bc.paper, Offset.Zero, Size(panelW, size.height))
+    for (l in 0..4) drawLine(ink.copy(alpha = 0.85f), Offset(0f, y0 + l * s), Offset(panelW, y0 + l * s), 1.3f.dp.toPx() * 0.8f)
+    glyph(clefPath, 6.dp.toPx() - 120 * kc, yb + 1.4f * s - 291 * kc, kc, ink)
+    val tsStyle = TextStyle(color = ink, fontSize = (2.7f * s / density / fontScale).sp, fontFamily = Baloo, fontWeight = FontWeight.Bold)
+    val n1 = tm.measure("${settings.beatsPerBar}", tsStyle)
+    val n2 = tm.measure("4", tsStyle)
+    val tx = xk + 0.4f * s
+    drawText(n1, topLeft = Offset(tx, y0 + s - n1.size.height / 2f))
+    drawText(n2, topLeft = Offset(tx, y0 + 3 * s - n2.size.height / 2f))
 
     // Repère rouge
     drawLine(bc.hot, Offset(px, 0f), Offset(px, size.height), 3.dp.toPx())

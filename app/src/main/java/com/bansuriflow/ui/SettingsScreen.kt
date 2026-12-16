@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bansuriflow.core.NoteNaming
@@ -58,7 +59,7 @@ fun SettingsScreen(vm: AppViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             laneSwaras.forEach { sw ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val current = s.laneColors[sw.lane]
+                    val current = noteColor(sw, 0, s).toArgb().toLong() and 0xFFFFFFFFL
                     Box(
                         Modifier.size(38.dp).background(Color(current.toInt()), CircleShape)
                             .border(1.dp, Color.Gray, CircleShape)
@@ -68,8 +69,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
-        TextButton(onClick = { vm.updateSettings(s.copy(laneColors = AppSettings.DEFAULT_COLORS)) }) { Text("Couleurs par défaut") }
-        Text("Les notes aiguës sont plus claires, les graves plus foncées ; komal/tivra ont un contour blanc.",
+        TextButton(onClick = { vm.updateSettings(s.withDefaultColors()) }) { Text("Arc-en-ciel par défaut") }
+        Text("Par défaut, arc-en-ciel selon la hauteur : graves en rouge et orange, aiguës vers le bleu et le violet. Une couleur choisie à la main reste la vôtre.",
             style = MaterialTheme.typography.bodySmall)
 
         Text("Sensibilité du micro : ${"%.3f".format(s.minRms)}", style = MaterialTheme.typography.titleMedium)
@@ -109,8 +110,8 @@ fun SettingsScreen(vm: AppViewModel) {
     pickLane?.let { lane ->
         ColorPickerDialog(
             title = "Couleur de " + com.bansuriflow.core.NoteNames.pitchName(laneSwaras[lane], flute.saMidi, s.naming),
-            initial = s.laneColors[lane],
-            onPick = { c -> vm.updateSettings(s.copy(laneColors = s.laneColors.toMutableList().also { it[lane] = c })) },
+            initial = noteColor(laneSwaras[lane], 0, s).toArgb().toLong() and 0xFFFFFFFFL,
+            onPick = { c -> vm.updateSettings(s.withLaneColor(lane, c)) },
             onClose = { pickLane = null },
         )
     }
