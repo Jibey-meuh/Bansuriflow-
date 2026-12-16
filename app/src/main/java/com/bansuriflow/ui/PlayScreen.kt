@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -205,7 +206,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     var dragWasPlaying by remember { mutableStateOf(false) }
     val dragModifier = Modifier.pointerInput(Unit) {
-        androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+        detectHorizontalDragGestures(
             onDragStart = { dragWasPlaying = playing; playing = false; popups.clear() },
             onDragEnd = { scorer.seek(engine.beat); frame++; if (dragWasPlaying && !engine.finished) playing = true },
             onDragCancel = { scorer.seek(engine.beat); frame++; if (dragWasPlaying && !engine.finished) playing = true },
