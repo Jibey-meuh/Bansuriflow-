@@ -54,6 +54,7 @@ fun FluteScreen(vm: AppViewModel) {
     val recording by vm.recording.collectAsStateWithLifecycle()
     val sampleVersion by vm.sampleVersion.collectAsStateWithLifecycle()
     var recordMsg by remember { mutableStateOf<String?>(null) }
+    var guided by remember { mutableStateOf(false) }
 
     fun setFingering(i: Int, f: Fingering) =
         vm.updateFlute(flute.copy(fingerings = flute.fingerings.toMutableList().also { it[i] = f }))
@@ -117,6 +118,11 @@ fun FluteScreen(vm: AppViewModel) {
                     "d'accompagnement « Mes enregistrements » pendant le jeu.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            androidx.compose.material3.Button(
+                enabled = recording == null,
+                onClick = { guided = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("🎙 Enregistrer ma flûte note par note") }
             recordMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
         itemsIndexed(flute.fingerings) { i, f ->
@@ -159,6 +165,7 @@ fun FluteScreen(vm: AppViewModel) {
         )
     }
     if (showExport) ExportDialog(vm) { showExport = false }
+    if (guided) GuidedRecordingDialog(vm) { guided = false }
 }
 
 @Composable
