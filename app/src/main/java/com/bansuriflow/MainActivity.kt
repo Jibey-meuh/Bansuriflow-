@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -65,6 +71,36 @@ private fun App(vm: AppViewModel = viewModel()) {
     val scores by vm.scores.collectAsStateWithLifecycle()
 
     val playing = playingIndex?.let { scores.getOrNull(it) }
+
+    // Touche retour : depuis un morceau ou un autre onglet, on revient au menu (Partitions).
+    // Depuis le menu, il faut 3 appuis rapprochés pour quitter l'application.
+    var backPresses by remember { mutableIntStateOf(0) }
+    var lastBack by remember { mutableLongStateOf(0L) }
+    var toast by remember { mutableStateOf<Toast?>(null) }
+    BackHandler {
+        when {
+            playing != null -> playingIndex = null
+            tab != Tab.PLAY -> tab = Tab.PLAY
+            else -> {
+                val now = System.currentTimeMillis()
+                backPresses = if (now - lastBack < 2500) backPresses + 1 else 1
+                lastBack = now
+                toast?.cancel()
+                if (backPresses >= 3) {
+                    backPresses = 0
+                    (ctx as? Activity)?.finish()
+                } else {
+                    val left = 3 - backPresses
+                    toast = Toast.makeText(
+                        ctx,
+                        if (left == 1) "Appuyez encore une fois pour quitter" else "Appuyez encore $left fois pour quitter",
+                        Toast.LENGTH_SHORT,
+                    ).also { it.show() }
+                }
+            }
+        }
+    }
+
     if (playing != null && hasMic) {
         Scaffold { pad -> Box(Modifier.padding(pad)) { PlayScreen(vm, playing) { playingIndex = null } } }
         return

@@ -16,8 +16,8 @@ android {
         applicationId = "com.bansuriflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
     }
 
     // Clé de signature "debug" fixe, rangée dans le dépôt : chaque nouvel APK peut
