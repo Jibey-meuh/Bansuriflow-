@@ -132,3 +132,28 @@ class SoundTest {
         assertTrue(buf.all { it == 0f })   // tout est fini après ~1,3 s
     }
 }
+
+class ScoringTest {
+    @Test fun perfectLateAndMissedNotes() {
+        val notes = SargamParser.parse("S R G P").timed()
+        val sc = PerformanceScorer(notes, 40)
+        val step = 0.05
+        var beat = 0.0
+        fun play(until: Double, heard: Pair<Swara, Int>?, cents: Int) {
+            while (beat < until - 1e-9) { sc.observe(beat, step, heard, cents); beat += step }
+        }
+        play(1.0, Swara.SA to 0, 3)      // Sa : juste et à l'heure
+        play(1.6, null, 0)               // Re : attaqué en retard...
+        play(2.0, Swara.RE to 0, 25)     // ... et un peu faux
+        play(3.0, null, 0)               // Ga : pas joué
+        play(4.0, Swara.PA to 0, 2)      // Pa : juste
+        val res = sc.finalizeUpTo(4.0)
+        assertEquals(listOf(Grade.PERFECT, Grade.GOOD, Grade.MISS, Grade.PERFECT), res.map { it.grade })
+        assertEquals(1, res[3].combo)     // le combo repart de zéro après le raté
+        assertEquals(2, sc.maxCombo)
+        assertTrue(res[0].quality > res[1].quality)
+        assertEquals(sc.total, res.sumOf { it.points })
+        val s = sc.summary()
+        assertEquals(2, s.perfect); assertEquals(3, s.played); assertEquals(4, s.count)
+    }
+}

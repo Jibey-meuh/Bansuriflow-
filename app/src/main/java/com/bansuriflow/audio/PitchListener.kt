@@ -26,7 +26,7 @@ object PitchListener {
 
     /** La permission RECORD_AUDIO doit déjà être accordée. */
     @SuppressLint("MissingPermission")
-    fun readings(minRms: () -> Double): Flow<PitchReading> = flow {
+    fun readings(minRms: () -> Double, onSamples: ((FloatArray) -> Unit)? = null): Flow<PitchReading> = flow {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
         )
@@ -49,6 +49,7 @@ object PitchListener {
                     if (r < 0) throw IllegalStateException("Erreur micro ($r)")
                     read += r
                 }
+                onSamples?.invoke(hop.copyOf())
                 // Fenêtre glissante : on décale et on ajoute les nouveaux échantillons
                 System.arraycopy(window, HOP, window, 0, WINDOW - HOP)
                 System.arraycopy(hop, 0, window, WINDOW - HOP, HOP)

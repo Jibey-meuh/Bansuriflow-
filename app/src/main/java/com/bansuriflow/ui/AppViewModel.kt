@@ -46,6 +46,8 @@ sealed interface ImportState {
     data class Failed(val message: String) : ImportState
 }
 
+private const val MAX_TAKE_CHUNKS = 10 * 60 * 44100 / 1024  // 10 minutes max
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val storage = Storage(app)
 
@@ -95,6 +97,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (data != null) com.bansuriflow.core.SampleVoice(data, data.size.toDouble() / sr, sr, 0.9f)
             else com.bansuriflow.core.FluteVoice(_flute.value.expectedHz(f), 1.2, sr, 0.6f),
         )
+    }
+
+    // ---------- Enregistrement de votre prise pendant le jeu ----------
+    @Volatile private var takeOn = false
+    private val takeChunks = ArrayList<FloatArray>()
+    private val _takeSeconds = MutableStateFlow(0.0)
+    /** Durée de la dernière prise enregistrée, en secondes (0 = aucune). */
+    val takeSeconds: StateFlow<Double> = _takeSeconds.asStateFlow()
+
+    /** Commence une nouvelle prise (efface la précédente). */
+    fun newTake() { synchronized(takeChunks) { takeChunks.clear() }; _takeSeconds.value = 0.0 }
+    /** Met en route / en pause l'enregistrement de la prise (le micro d'écoute doit être actif). */
+    fun setTakeRecording(on: Boolean) {
+        takeOn = on
+        if (!on) _takeSeconds.value = synchronized(takeChunks) { takeChunks.sumOf { it.size } } / com.bansuriflow.audio.AudioOut.SAMPLE_RATE.toDouble()
+    }
+    private fun takeSamples(): FloatArray = synchronized(takeChunks) {
+        val out = FloatArray(takeChunks.sumOf { it.size }); var p = 0
+        takeChunks.forEach { System.arraycopy(it, 0, out, p, it.size); p += it.size }; out
+    }
+    /** Fait réécouter la prise (volume remonté pour bien s'entendre). */
+    fun playTake() {
+        val data = takeSamples(); if (data.isEmpty()) return
+        val peak = data.maxOf { kotlin.math.abs(it) }.coerceAtLeast(1e-4f)
+        audio.start(); audio.mixer.clear()
+        audio.mixer.add(com.bansuriflow.core.BufferVoice(data, (0.9f / peak).coerceAtMost(8f)))
+    }
+    fun stopPlayback() = audio.mixer.clear()
+    /** Écrit la prise en .wav dans le cache et renvoie le fichier (pour la partager). */
+    fun takeWav(): java.io.File? {
+        val data = takeSamples(); if (data.isEmpty()) return null
+        val peak = data.maxOf { kotlin.math.abs(it) }.coerceAtLeast(1e-4f)
+        val g = (0.9f / peak).coerceAtMost(8f)
+        val sr = com.bansuriflow.audio.AudioOut.SAMPLE_RATE
+        val dir = java.io.File(getApplication<Application>().cacheDir, "takes").apply { mkdirs() }
+        val f = java.io.File(dir, "ma-prise.wav")
+        val bb = java.nio.ByteBuffer.allocate(44 + data.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()).putInt(36 + data.size * 2).put("WAVE".toByteArray())
+        bb.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(sr).putInt(sr * 2).putShort(2).putShort(16)
+        bb.put("data".toByteArray()).putInt(data.size * 2)
+        data.forEach { bb.putShort((it * g * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()) }
+        f.writeBytes(bb.array())
+        return f
     }
 
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
@@ -167,7 +212,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listenJob = viewModelScope.launch {
             _live.value = LiveState(listening = true)
             try {
-                PitchListener.readings { _settings.value.minRms }.collect { r ->
+                PitchListener.readings({ _settings.value.minRms }, { buf -> if (takeOn) synchronized(takeChunks) { if (takeChunks.size < MAX_TAKE_CHUNKS) takeChunks += buf } }).collect { r ->
                     // Léger lissage pour un affichage stable, remis à zéro si la note change franchement
                     val hz = r.hz?.let { new ->
                         val prev = smoothedHz
