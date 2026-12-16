@@ -122,7 +122,7 @@ fun FluteScreen(vm: AppViewModel) {
                 enabled = recording == null,
                 onClick = { guided = true },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("🎙 Enregistrer ma flûte note par note") }
+            ) { Text("🎙 Enregistrer ma flûte trou par trou") }
             recordMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
         itemsIndexed(flute.fingerings) { i, f ->

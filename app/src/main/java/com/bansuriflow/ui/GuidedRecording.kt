@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,7 +38,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bansuriflow.core.Fingering
+import com.bansuriflow.core.HoleByHole
 import com.bansuriflow.core.HoleState
+import com.bansuriflow.core.Octave
 import com.bansuriflow.core.NoteMatcher
 import com.bansuriflow.core.NoteNames
 import kotlinx.coroutines.delay
@@ -47,14 +51,15 @@ import kotlin.math.roundToInt
 
 private enum class GuidePhase { WAIT, RECORD, SAVED }
 
-/** Écart maximal (en cents) entre la note entendue et la note attendue pour la reconnaître. */
-private const val GUIDE_WINDOW_CENTS = 80.0
-/** Temps pendant lequel la note doit être tenue juste avant que l'enregistrement démarre. */
-private const val GUIDE_STEADY_MS = 600L
+/** Une note doit rester stable (à ± cette valeur, en cents) pour être reconnue. */
+private const val STABLE_CENTS = 35.0
+/** Temps pendant lequel la note doit rester stable avant que l'enregistrement démarre. */
+private const val GUIDE_STEADY_MS = 700L
 
 /**
- * Enregistrement guidé : l'app montre les doigtés un par un, attend que vous jouiez la note,
- * puis l'enregistre 10 s et retient sa justesse réelle (étalonnage) dans vos notes.
+ * Enregistrement « trou par trou » : tous les trous bouchés, puis on ouvre un trou de plus à chaque étape.
+ * Pour chaque doigté, l'app attend une note stable, reconnaît laquelle c'est, l'enregistre 10 s,
+ * puis met à jour (ou ajoute) ce doigté dans « Ma flûte » avec la note et la justesse mesurées.
  */
 @Composable
 fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
@@ -63,57 +68,70 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
     val live by vm.live.collectAsStateWithLifecycle()
     val bc = LocalBansuri.current
 
+    val steps = remember(flute.holeCount) { HoleByHole.steps(flute.holeCount) }
     var step by remember { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(GuidePhase.WAIT) }
     var message by remember { mutableStateOf<String?>(null) }
     var secondsLeft by remember { mutableIntStateOf(10) }
-    var steady by remember { mutableStateOf(0f) }   // 0..1 : depuis combien de temps la bonne note est tenue
-    var saved by remember { mutableIntStateOf(0) }
+    var steady by remember { mutableStateOf(0f) }
+    var current by remember { mutableStateOf<Fingering?>(null) }
+    val results = remember { mutableStateListOf<String>() }
 
-    val fingerings = flute.fingerings
-    val total = fingerings.size
+    val total = steps.size
     val finished = step >= total
-    val f = fingerings.getOrNull(step)
+    val holes = steps.getOrNull(step)
+
+    fun noteLabel(f: Fingering) = NoteNames.display(f.swara, f.octave, flute.saMidi, settings.naming) +
+        " (${if (f.centsOffset >= 0) "+" else ""}${f.centsOffset} cents)"
+
+    fun stepTitle(i: Int): String {
+        val open = i
+        return when (open) {
+            0 -> "Tous les trous bouchés"
+            total - 1 -> "Tous les trous ouverts"
+            else -> "Ouvrez le trou ${flute.holeCount - open + 1} (${open} trou${if (open > 1) "s" else ""} ouvert${if (open > 1) "s" else ""} en bas)"
+        }
+    }
 
     DisposableEffect(Unit) {
         vm.startListening()
         onDispose { vm.stopListening() }
     }
 
-    // 1) On attend que la bonne note soit jouée et tenue un instant.
+    // 1) On attend une note stable, on la reconnaît, puis on l'enregistre 10 s.
     LaunchedEffect(step, phase) {
-        if (phase != GuidePhase.WAIT || f == null) return@LaunchedEffect
+        if (phase != GuidePhase.WAIT || holes == null) return@LaunchedEffect
         steady = 0f
-        val nominal = flute.expectedHz(f.copy(centsOffset = 0))
         var since = 0L
-        val cents = ArrayList<Double>()
+        var ref = 0.0
+        val readings = ArrayList<Double>()
         vm.live.first { st ->
             val hz = st.hz
-            val c = hz?.let { NoteMatcher.centsBetween(it, nominal) }
             val now = System.currentTimeMillis()
-            if (c != null && abs(c) <= GUIDE_WINDOW_CENTS) {
-                if (since == 0L) since = now
-                cents.add(c)
+            if (hz != null && since != 0L && abs(NoteMatcher.centsBetween(hz, ref)) <= STABLE_CENTS) {
+                readings.add(hz)
+            } else if (hz != null) {
+                since = now; ref = hz; readings.clear(); readings.add(hz)
             } else {
-                since = 0L; cents.clear()
+                since = 0L; readings.clear()
             }
             steady = if (since == 0L) 0f else ((now - since).toFloat() / GUIDE_STEADY_MS).coerceAtMost(1f)
             since != 0L && now - since >= GUIDE_STEADY_MS
         }
-        // Étalonnage : justesse réelle de votre flûte sur ce doigté (médiane des mesures).
-        val median = cents.sorted()[cents.size / 2].roundToInt()
-        val current = vm.flute.value
-        if (median in -60..60 && step < current.fingerings.size) {
-            vm.updateFlute(current.copy(fingerings = current.fingerings.toMutableList().also {
-                it[step] = it[step].copy(centsOffset = median)
-            }))
-        }
+        val hz = readings.sorted()[readings.size / 2]
+        val measured = HoleByHole.measure(vm.flute.value, hz, holes)
+        current = measured
         message = null
         phase = GuidePhase.RECORD
-        val target = vm.flute.value.fingerings[step]
-        vm.recordSample(target) { err ->
-            if (err == null) { saved++; phase = GuidePhase.SAVED }
-            else { message = err; phase = GuidePhase.WAIT }
+        vm.recordSample(measured) { err ->
+            if (err == null) {
+                val (updated, added) = HoleByHole.applyTo(vm.flute.value, measured)
+                vm.updateFlute(updated)
+                results.add("${stepTitle(step)} → ${noteLabel(measured)} · ${if (added) "ajouté" else "mis à jour"}")
+                phase = GuidePhase.SAVED
+            } else {
+                message = err; phase = GuidePhase.WAIT
+            }
         }
     }
 
@@ -125,9 +143,9 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
         }
     }
 
-    // 3) Note enregistrée : on passe à la suivante.
+    // 3) Trou enregistré : on passe au suivant.
     LaunchedEffect(phase, step) {
-        if (phase == GuidePhase.SAVED) { delay(1500); step++; phase = GuidePhase.WAIT }
+        if (phase == GuidePhase.SAVED) { delay(1800); step++; current = null; phase = GuidePhase.WAIT }
     }
 
     Dialog(
@@ -141,7 +159,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    "Enregistrer ma flûte, note par note",
+                    "Enregistrer ma flûte trou par trou",
                     style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = bc.ink),
                     textAlign = TextAlign.Center,
                 )
@@ -151,86 +169,90 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                     color = bc.hot, trackColor = bc.track,
                 )
                 Text(
-                    if (finished) "Terminé" else "Note ${step + 1} sur $total",
+                    if (finished) "Terminé" else "Étape ${step + 1} sur $total",
                     color = bc.ink, style = TextStyle(fontFamily = Mukta, fontSize = 15.sp),
                 )
 
-                if (finished || f == null) {
-                    Spacer(Modifier.height(24.dp))
+                if (finished || holes == null) {
                     Text(
-                        "Bravo ! $saved note${if (saved > 1) "s" else ""} enregistrée${if (saved > 1) "s" else ""}.\n" +
-                            "Choisissez « Mes enregistrements » comme accompagnement pour jouer avec votre propre son.",
+                        "Bravo ! Vos doigtés de « Ma flûte » ont été mis à jour avec les notes mesurées, " +
+                            "et chaque son est gardé pour l'accompagnement « Mes enregistrements ».",
                         color = bc.ink, textAlign = TextAlign.Center,
                         style = TextStyle(fontFamily = Mukta, fontSize = 17.sp),
                     )
+                } else {
+                    Text(
+                        stepTitle(step),
+                        color = bc.num, textAlign = TextAlign.Center,
+                        style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                    )
+                    FluteDrawing(holes, Modifier.fillMaxWidth())
+                    FingeringDiagram(holes, onHoleClick = null)
+
+                    when (phase) {
+                        GuidePhase.WAIT -> {
+                            Text(
+                                "Bouchez les trous comme sur le dessin et jouez, souffle normal. " +
+                                    "Dès que la note est stable, tenez-la : l'enregistrement de 10 secondes démarre tout seul.",
+                                color = bc.ink, textAlign = TextAlign.Center,
+                                style = TextStyle(fontFamily = Mukta, fontSize = 15.sp),
+                            )
+                            LinearProgressIndicator(
+                                progress = { steady }, modifier = Modifier.fillMaxWidth(),
+                                color = holeColor(3), trackColor = bc.track,
+                            )
+                            Text(
+                                live.hz?.let { hz -> "Entendu : " + noteLabel(HoleByHole.measure(flute, hz, holes)) + " · tenez-la…" }
+                                    ?: "J'écoute…",
+                                color = bc.num, style = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                            )
+                        }
+                        GuidePhase.RECORD -> {
+                            current?.let {
+                                Text(
+                                    NoteNames.display(it.swara, it.octave, flute.saMidi, settings.naming),
+                                    style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = bc.ink),
+                                )
+                            }
+                            Text(
+                                "● Enregistrement… tenez la note encore $secondsLeft s",
+                                color = bc.hot, textAlign = TextAlign.Center,
+                                style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                            )
+                        }
+                        GuidePhase.SAVED -> Text(
+                            "Enregistré ✓ " + (current?.let { noteLabel(it) } ?: ""),
+                            color = holeColor(3), textAlign = TextAlign.Center,
+                            style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                        )
+                    }
+                    message?.let { Text(it, color = bc.hot, textAlign = TextAlign.Center) }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = phase == GuidePhase.WAIT && step > 0,
+                            onClick = { step--; message = null },
+                        ) { Text("‹ Précédent") }
+                        OutlinedButton(
+                            enabled = phase == GuidePhase.WAIT,
+                            onClick = { step++; message = null },
+                        ) { Text("Passer ›") }
+                    }
+                }
+
+                if (results.isNotEmpty()) {
+                    Text("Ma flûte, au fur et à mesure :", color = bc.ink,
+                        style = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 15.sp))
+                    results.forEach { Text("✓ $it", color = bc.ink, style = TextStyle(fontFamily = Mukta, fontSize = 14.sp)) }
+                }
+                if (finished) {
                     Button(
                         onClick = onClose,
                         colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
                     ) { Text("Fermer") }
-                    return@Column
+                } else {
+                    TextButton(enabled = phase != GuidePhase.RECORD, onClick = onClose) { Text("Arrêter", color = bc.ink) }
                 }
-
-                FluteDrawing(f.holes, Modifier.fillMaxWidth())
-                Text(
-                    NoteNames.display(f.swara, f.octave, flute.saMidi, settings.naming),
-                    style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = bc.ink),
-                )
-                Text(
-                    "${f.holes.count { it == HoleState.CLOSED }} trou(s) bouché(s) · attendu ${flute.expectedHz(f.copy(centsOffset = 0)).roundToInt()} Hz",
-                    color = bc.ink, style = TextStyle(fontFamily = Mukta, fontSize = 14.sp),
-                )
-                FingeringDiagram(f.holes, onHoleClick = null)
-
-                when (phase) {
-                    GuidePhase.WAIT -> {
-                        Text(
-                            "Bouchez les trous comme sur le dessin et jouez la note. " +
-                                "Dès qu'elle est reconnue, tenez-la : l'enregistrement de 10 secondes démarre tout seul.",
-                            color = bc.ink, textAlign = TextAlign.Center,
-                            style = TextStyle(fontFamily = Mukta, fontSize = 15.sp),
-                        )
-                        LinearProgressIndicator(
-                            progress = { steady }, modifier = Modifier.fillMaxWidth(),
-                            color = holeColor(3), trackColor = bc.track,
-                        )
-                        Text(
-                            live.hz?.let { hz ->
-                                val c = NoteMatcher.centsBetween(hz, flute.expectedHz(f.copy(centsOffset = 0)))
-                                val heard = live.match?.let { m ->
-                                    NoteNames.display(m.fingering.swara, m.fingering.octave, flute.saMidi, settings.naming)
-                                } ?: "${hz.roundToInt()} Hz"
-                                when {
-                                    abs(c) <= GUIDE_WINDOW_CENTS -> "Entendu : $heard ✓ tenez la note…"
-                                    c > 0 -> "Entendu : $heard (trop haut)"
-                                    else -> "Entendu : $heard (trop bas)"
-                                }
-                            } ?: "J'écoute…",
-                            color = bc.num, style = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 16.sp),
-                        )
-                    }
-                    GuidePhase.RECORD -> Text(
-                        "● Enregistrement… tenez la note encore $secondsLeft s",
-                        color = bc.hot, textAlign = TextAlign.Center,
-                        style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp),
-                    )
-                    GuidePhase.SAVED -> Text(
-                        "Note enregistrée ✓",
-                        color = holeColor(3), style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 20.sp),
-                    )
-                }
-                message?.let { Text(it, color = bc.hot, textAlign = TextAlign.Center) }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = phase == GuidePhase.WAIT && step > 0,
-                        onClick = { step--; message = null },
-                    ) { Text("‹ Précédente") }
-                    OutlinedButton(
-                        enabled = phase == GuidePhase.WAIT,
-                        onClick = { step++; message = null },
-                    ) { Text("Passer ›") }
-                }
-                TextButton(enabled = phase != GuidePhase.RECORD, onClick = onClose) { Text("Arrêter", color = bc.ink) }
             }
         }
     }

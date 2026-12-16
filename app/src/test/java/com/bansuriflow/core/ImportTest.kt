@@ -157,3 +157,29 @@ class ScoringTest {
         assertEquals(2, s.perfect); assertEquals(3, s.played); assertEquals(4, s.count)
     }
 }
+
+class HoleByHoleTest {
+    @org.junit.Test
+    fun stepsMeasureAndApply() {
+        val steps = HoleByHole.steps(7)
+        org.junit.Assert.assertEquals(8, steps.size)
+        org.junit.Assert.assertTrue(steps.first().all { it == HoleState.CLOSED })
+        org.junit.Assert.assertEquals(HoleState.OPEN, steps[1][6])
+        org.junit.Assert.assertTrue(steps.last().all { it == HoleState.OPEN })
+
+        val flute = FluteConfig()
+        // Sa médium joué 10 cents trop haut, avec 3 trous bouchés
+        val hz = flute.saHz * Math.pow(2.0, 10.0 / 1200)
+        val m = HoleByHole.measure(flute, hz, steps[4])
+        org.junit.Assert.assertEquals(Swara.SA, m.swara)
+        org.junit.Assert.assertEquals(Octave.MADHYA, m.octave)
+        org.junit.Assert.assertEquals(10, m.centsOffset)
+        val (updated, added) = HoleByHole.applyTo(flute, m)
+        org.junit.Assert.assertFalse(added)
+        org.junit.Assert.assertEquals(flute.fingerings.size, updated.fingerings.size)
+        // Un doigté inconnu est ajouté
+        val odd = HoleByHole.measure(flute, flute.saHz / 2, List(7) { if (it == 0) HoleState.OPEN else HoleState.CLOSED })
+        org.junit.Assert.assertEquals(Octave.MANDRA, odd.octave)
+        org.junit.Assert.assertTrue(HoleByHole.applyTo(flute, odd).second)
+    }
+}
