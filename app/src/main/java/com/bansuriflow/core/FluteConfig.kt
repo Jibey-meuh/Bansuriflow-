@@ -50,6 +50,15 @@ data class FluteConfig(
     fun expectedHz(f: Fingering): Double =
         saHz * 2.0.pow((f.semitonesFromSa * 100 + f.centsOffset) / 1200.0)
 
+    /**
+     * Doigté de cette note, ou à défaut celui de la note la plus proche sur la flûte
+     * (au demi-ton le plus proche, souffle normal de préférence). Null seulement si aucun doigté n'existe.
+     */
+    fun nearestFingering(swara: Swara, octave: Int): Fingering? = fingeringFor(swara, octave) ?: run {
+        val target = swara.semitone + 12 * octave
+        fingerings.minByOrNull { kotlin.math.abs(it.semitonesFromSa - target) * 10 + (if (it.breath == Breath.STRONG) 1 else 0) }
+    }
+
     fun fingeringFor(swara: Swara, octave: Int): Fingering? =
         fingerings.firstOrNull { it.swara == swara && it.octave == octave }
 

@@ -102,7 +102,7 @@ object ScoreExport {
             val naming = s.settings.naming.label.substringBefore(" (")
             c.drawText(
                 "Bansuri en ${NoteNames.western(s.flute.saMidi, s.settings.naming).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${s.bpm} · noms des notes : $naming · " +
-                    "chiffre = trous bouchés",
+                    "chiffre = trous bouchés (≈ = note la plus proche)",
                 PAGE_W / 2, MARGIN + 34f, p["sub"]!!,
             )
         }
@@ -171,7 +171,8 @@ object ScoreExport {
                     if (src != null && src !== prevSource) {
                         val sw = src.swara!!
                         c.drawText(NoteNames.display(sw, src.octave, s.flute.saMidi, s.settings.naming), cx, yb + 5.2f * SP, p["name"]!!)
-                        s.flute.fingeringFor(sw, src.octave)?.let { f ->
+                        val approx = s.flute.fingeringFor(sw, src.octave) == null
+                        s.flute.nearestFingering(sw, src.octave)?.let { f ->
                             val closed = f.holes.count { it == HoleState.CLOSED }
                             val half = f.holes.any { it == HoleState.HALF }
                             val last = f.holes.indexOfLast { it != HoleState.OPEN }
@@ -182,6 +183,7 @@ object ScoreExport {
                                 color = if (last >= 0) HoleRainbowText[last % HoleRainbowText.size].toArgb() else 0xFF2D0F2A.toInt()
                             }
                             c.drawText((if (closed == 0 && half) "" else "$closed") + if (half) "½" else "", cx, yb + 7.4f * SP + 2.1f, tp)
+                            if (approx) c.drawText("≈", cx + 1.5f * SP, yb + 7.4f * SP + 2.1f, p["name"]!!)
                         }
                     }
                 }
@@ -308,7 +310,7 @@ object ScoreExport {
         val p = paints()
         c.drawText(s.title, PAGE_W / 2, MARGIN + 18f, p["title"]!!)
         val naming = settings.naming.label.substringBefore(" (")
-        c.drawText("Bansuri en ${NoteNames.western(flute.saMidi, settings.naming).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${score.bpm} · noms des notes : $naming · chiffre = trous bouchés",
+        c.drawText("Bansuri en ${NoteNames.western(flute.saMidi, settings.naming).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${score.bpm} · noms des notes : $naming · chiffre = trous bouchés (≈ = note la plus proche)",
             PAGE_W / 2, MARGIN + 34f, p["sub"]!!)
         var y = MARGIN + s.headerH + 6f * SP
         for (i in s.systems.indices) { drawSystem(c, s, p, i, y); y += s.systemH }

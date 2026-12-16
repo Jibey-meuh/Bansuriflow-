@@ -198,7 +198,8 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     val shownIdx = if (curIdx >= 0) curIdx else engine.notes.indexOfFirst { it.startBeat >= engine.beat }
     val nowNote = engine.notes.getOrNull(shownIdx)
     val nextNote = engine.notes.drop(shownIdx + 1).firstOrNull { it.note.swara != null }
-    val nowFing = nowNote?.note?.swara?.let { flute.fingeringFor(it, nowNote.note.octave) }
+    val nowFing = nowNote?.note?.swara?.let { flute.nearestFingering(it, nowNote.note.octave) }
+    val nowApprox = nowNote?.note?.swara?.let { flute.fingeringFor(it, nowNote.note.octave) == null } ?: false
 
     fun togglePlay() {
         if (engine.finished) resetAll()
@@ -260,7 +261,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 val sw = nowNote?.note?.swara
                 Text(
                     (sw?.let { NoteNames.display(it, nowNote?.note?.octave ?: 0, flute.saMidi, settings.naming) } ?: "") +
-                        (nowFing?.let { " · " + holesLabel(it.holes) } ?: ""),
+                        (nowFing?.let { " · " + holesLabel(it.holes) + if (nowApprox) " ≈" else "" } ?: ""),
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = bc.ink, maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -292,8 +293,8 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 Text(NoteNames.display(sw, nowNote.note.octave, flute.saMidi, settings.naming),
                     fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = bc.ink)
                 Text(
-                    (if (curIdx < 0) "Première note : " else "") + (nowFing?.let { holesLabel(it.holes) + if (it.breath == Breath.STRONG) " · souffle fort" else "" }
-                        ?: "pas de doigté configuré"),
+                    (if (curIdx < 0) "Première note : " else "") + (nowFing?.let { holesLabel(it.holes) + (if (it.breath == Breath.STRONG) " · souffle fort" else "") +
+                        (if (nowApprox) " · ≈ note la plus proche" else "") } ?: "pas de doigté configuré"),
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = bc.ink, modifier = Modifier.padding(bottom = 8.dp),
                 )
             } else if (nowNote != null) Text("Silence", fontFamily = Baloo, fontSize = 36.sp, color = bc.ink)
@@ -447,8 +448,9 @@ private fun NextCard(note: com.bansuriflow.core.ScoreNote?, flute: com.bansurifl
     ) {
         Text("Ensuite", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (sw != null) ink else bc.ink, modifier = Modifier.width(64.dp))
         if (sw == null) { Text("Fin : laissez sonner", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.ink); return@Row }
-        val f = flute.fingeringFor(sw, note.octave)
-        Text(f?.let { holesBadge(it.holes).first } ?: "?", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 36.sp, color = ink)
+        val f = flute.nearestFingering(sw, note.octave)
+        val approx = flute.fingeringFor(sw, note.octave) == null
+        Text((f?.let { holesBadge(it.holes).first } ?: "–") + if (approx) "≈" else "", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 36.sp, color = ink)
         Text(NoteNames.display(sw, note.octave, flute.saMidi, settings.naming) + if (f?.breath == Breath.STRONG) " ↑" else "",
             fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ink, modifier = Modifier.weight(1f))
         if (f != null) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -624,14 +626,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRoll(
             glyph(sharpPath, cx - pr - 0.3f * s - 365 * ks, cy + 198 * ks, ks, ink)
         }
         // Pastille : nombre de trous bouchés, couleur du dernier trou bouché
-        val f = flute.fingeringFor(sw, tn.note.octave)
-        val (txt, last) = f?.let { holesBadge(it.holes) } ?: ("?" to -1)
+        val f = flute.nearestFingering(sw, tn.note.octave)
+        val approx = flute.fingeringFor(sw, tn.note.octave) == null
+        val (txt, last) = f?.let { holesBadge(it.holes) } ?: ("–" to -1)
         val bcol = if (last >= 0) holeColor(last) else Color(0xFF9AA0A6)
         val res = scorer.result(i)
         if (res != null && res.grade != Grade.MISS) {
             drawCircle(bcol.copy(alpha = 0.25f + 0.35f * res.quality.toFloat()), pr * (1.3f + 0.4f * res.quality.toFloat()), Offset(cx, cy))
         }
         drawCircle(bcol, pr, Offset(cx, cy))
+        // Note absente de la flûte : doigté de la note la plus proche, entouré de pointillés
+        if (approx) drawCircle(ink, pr * 1.28f, Offset(cx, cy), style = Stroke(1.5.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()))))
         // Blanche / ronde : contour épais, comme une tête de note creuse
         drawCircle(ink.copy(alpha = if (d >= 2) 1f else 0.55f), pr, Offset(cx, cy), style = Stroke(if (d >= 2) maxOf(2f, 0.2f * s) else 1.2f))
         val tc = if (last >= 0) HoleRainbowText[last % HoleRainbowText.size] else Color(0xFF2D0F2A)

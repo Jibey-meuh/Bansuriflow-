@@ -289,3 +289,15 @@ class ProgressTest {
         org.junit.Assert.assertTrue(Repertoire.tunes(FluteConfig(), listOf(sc)).any { it.score.title == "Test" })
     }
 }
+
+class NearestFingeringTest {
+    @org.junit.Test
+    fun nearestWhenMissing() {
+        val f = FluteConfig()
+        // Re komal aigu n'existe pas : on prend la note voisine la plus proche
+        org.junit.Assert.assertNull(f.fingeringFor(Swara.RE_KOMAL, Octave.TAR))
+        val n = f.nearestFingering(Swara.RE_KOMAL, Octave.TAR)!!
+        org.junit.Assert.assertTrue(kotlin.math.abs(n.semitonesFromSa - 13) <= 1)
+        org.junit.Assert.assertEquals(f.fingeringFor(Swara.SA, Octave.MADHYA), f.nearestFingering(Swara.SA, Octave.MADHYA))
+    }
+}
