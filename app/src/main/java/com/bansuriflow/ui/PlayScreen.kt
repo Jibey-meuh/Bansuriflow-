@@ -238,35 +238,44 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             if (fullscreen || landscape) { setFullscreen(false); activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         }
         Box(Modifier.fillMaxSize().background(bc.paper)) {
-            Canvas(Modifier.fillMaxSize().padding(top = 34.dp)) {
+            Canvas(Modifier.fillMaxSize().padding(top = 52.dp)) {
                 frame
                 drawRoll(engine, scorer, settings, flute, bc, textMeasurer, heard, nowNanos, popups, noteRects)
             }
-            // Bandeau discret : sortir, pause, note en cours, points et combo
+            // Bandeau : sortir, grosse pause, vitesse, métronome, note en cours, points et combo
             Row(
-                Modifier.fillMaxWidth().height(34.dp).background(bc.bg.copy(alpha = 0.92f)).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxWidth().height(52.dp).background(bc.bg.copy(alpha = 0.94f)).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(onClick = {
                     setFullscreen(false)
                     if (landscape) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }) { Text("✕ Quitter le plein écran", color = bc.ink, fontSize = 13.sp) }
+                }) { Text("✕", color = bc.ink, fontSize = 22.sp) }
                 Button(
                     onClick = { togglePlay() },
                     colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier.height(28.dp),
-                ) { Text(if (playing) "Pause" else if (engine.finished) "Rejouer" else if (engine.beat > -2.0) "Reprendre" else "Jouer", fontSize = 13.sp) }
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                    modifier = Modifier.height(44.dp),
+                ) {
+                    Text(if (playing) "❚❚ Pause" else if (engine.finished) "↻ Rejouer" else if (engine.beat > -2.0) "▶ Reprendre" else "▶ Jouer",
+                        fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+                Seg(listOf("Normal", "Lent", "Très lent"), listOf(1.0, 0.75, 0.5).indexOf(speed).coerceAtLeast(0),
+                    { speed = listOf(1.0, 0.75, 0.5)[it] }, Modifier.width(230.dp))
+                Seg(listOf("Métronome"), if (settings.metronomeOn) 0 else -1,
+                    { vm.updateSettings(settings.copy(metronomeOn = !settings.metronomeOn)) }, Modifier.width(120.dp))
                 val sw = nowNote?.note?.swara
                 Text(
                     (sw?.let { NoteNames.display(it, nowNote?.note?.octave ?: 0, flute.saMidi, settings.naming) } ?: "") +
                         (nowFing?.let { " · " + holesLabel(it.holes) + if (nowApprox) " ≈" else "" } ?: ""),
-                    fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = bc.ink, maxLines = 1,
+                    fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = bc.ink, maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                if (scorer.combo >= 2) Text("Combo ×${scorer.combo}", color = bc.hot, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("${scorer.total} pts", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.num)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("${scorer.total} pts", fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = bc.num)
+                    if (scorer.combo >= 2) Text("Combo ×${scorer.combo}", color = bc.hot, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
         return
