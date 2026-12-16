@@ -248,3 +248,18 @@ class AbcAndRepertoireTest {
         s.filter { it.level != Playability.NO }.forEach { SargamParser.parse(it.score.text) }
     }
 }
+
+class SheetMusicTest {
+    @org.junit.Test
+    fun measuresAndAbcRoundTrip() {
+        val score = Score("Essai", 80, "S R:2.5 G:0.5 | m:3 P | M M m _ | .N S'")
+        val bars = SheetMusic.measures(score.notes, 64, 4)
+        bars.dropLast(1).forEach { b -> org.junit.Assert.assertEquals(4.0, b.sumOf { it.beats }, 1e-9) }
+        org.junit.Assert.assertEquals(listOf(2.0, 0.5), SheetMusic.split(2.5))
+        val abc = SheetMusic.toAbc(score, 64, 4)
+        val back = AbcParser.parse(abc)
+        val orig = score.notes.map { n -> n.swara?.let { 64 + it.semitone + 12 * n.octave } to n.beats }
+        val got = back.notes.map { it.midi to it.beats }
+        org.junit.Assert.assertEquals(orig, got)
+    }
+}

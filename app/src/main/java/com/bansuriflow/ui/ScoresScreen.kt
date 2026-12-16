@@ -1,5 +1,6 @@
 package com.bansuriflow.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +53,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val flute by vm.flute.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }
+    var exporting by remember { mutableStateOf<Int?>(null) }
     var discover by remember { mutableStateOf<Int?>(null) }  // onglet ouvert de « Idées pour ma flûte »   // -1 = nouvelle partition
     val importState by vm.importState.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
@@ -118,6 +120,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onPlay(i) }) { Text("Jouer") }
                         OutlinedButton(onClick = { editing = i }) { Text("Modifier") }
+                        OutlinedButton(onClick = { exporting = i }) { Text("Exporter") }
                     }
                 }
             }
@@ -156,6 +159,9 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         )
     }
 
+    exporting?.let { idx ->
+        scores.getOrNull(idx)?.let { sc -> ExportDialog(sc, flute, settings) { exporting = null } }
+    }
     discover?.let { t -> DiscoverDialog(vm, t, onPlay = { i -> discover = null; onPlay(i) }, onClose = { discover = null }) }
 
     editing?.let { idx ->
@@ -243,5 +249,54 @@ fun AiKeyDialog(current: String, onSave: (String) -> Unit, onClose: () -> Unit) 
         },
         confirmButton = { TextButton(enabled = key.isNotBlank(), onClick = { onSave(key) }) { Text("Enregistrer") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
+    )
+}
+
+@Composable
+private fun ExportDialog(
+    score: com.bansuriflow.core.Score,
+    flute: com.bansuriflow.core.FluteConfig,
+    settings: com.bansuriflow.data.AppSettings,
+    onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun run(block: suspend () -> Unit) {
+        scope.launch {
+            busy = true; error = null
+            runCatching { block() }.onFailure { error = "Export impossible : ${it.message ?: it.javaClass.simpleName}" }
+            busy = false
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Exporter « ${score.title} »") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Choisissez le format, puis l'application où l'envoyer (mail, Drive, WhatsApp, impression…).",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
+                    val t = ScoreExport.appText(score)
+                    ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "txt"), "text/plain", score.title, t)
+                } }) { Text("Texte (notation de l'app)") }
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
+                    val t = ScoreExport.abc(score, flute, settings)
+                    ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "abc"), "text/plain", score.title, t)
+                } }) { Text("ABC (texte standard)") }
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
+                    val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ScoreExport.pdf(ctx, score, flute, settings) }
+                    ScoreExport.share(ctx, f, "application/pdf", score.title)
+                } }) { Text("PDF (partition)") }
+                OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
+                    val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ScoreExport.jpg(ctx, score, flute, settings) }
+                    ScoreExport.share(ctx, f, "image/jpeg", score.title)
+                } }) { Text("Image JPG (partition)") }
+                if (busy) CircularProgressIndicator()
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Fermer") } },
     )
 }
