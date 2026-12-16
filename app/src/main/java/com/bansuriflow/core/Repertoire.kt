@@ -73,8 +73,20 @@ object Repertoire {
         return fitted to level
     }
 
-    /** Airs faciles, du plus facile au moins facile. */
-    fun tunes(flute: FluteConfig): List<Suggestion> = tunes.map { (title, bpm, text) ->
+    /** Mélodie -> partition sargam avec Sa = Do4 (pour garder des airs trouvés indépendamment de la flûte). */
+    fun toCSargam(m: Melody): Score = Score(m.title, m.bpm, SargamParser.format(m.notes.mapNotNull { n ->
+        val beats = Transposer.quantize(n.beats)
+        if (beats <= 0) null
+        else if (n.midi == null) ScoreNote(null, beats = beats)
+        else ScoreNote(Swara.fromSemitone(n.midi - 60), Math.floorDiv(n.midi - 60, 12), beats)
+    }))
+
+    /** Titres des airs fournis avec l'app. */
+    val builtinTitles: List<String> get() = tunes.map { it.first }
+
+    /** Airs faciles (ceux de l'app + [extra] trouvés en ligne, écrits avec Sa = Do), du plus facile au moins facile. */
+    fun tunes(flute: FluteConfig, extra: List<Score> = emptyList()): List<Suggestion> =
+        (tunes + extra.map { Triple(it.title, it.bpm, it.text) }).map { (title, bpm, text) ->
         val (fitted, level) = evaluate(melodyFromSargam(title, bpm, text), flute)
         Suggestion(fitted.score.copy(title = title), level, fitted.report(), false)
     }.sortedBy { it.level.rank }

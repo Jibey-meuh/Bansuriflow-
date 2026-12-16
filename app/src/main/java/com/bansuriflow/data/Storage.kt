@@ -21,6 +21,13 @@ class Storage(context: Context) {
     fun saveFlute(c: FluteConfig) = save("flute", c)
 
     fun loadScores(): List<Score> = load("scores") { SampleScores.all }
+
+    fun loadProgress(): com.bansuriflow.core.ProgressData = load("progress") { com.bansuriflow.core.ProgressData() }
+    fun saveProgress(p: com.bansuriflow.core.ProgressData) = save("progress", p)
+
+    /** Airs faciles trouvés en ligne (écrits avec Sa = Do). */
+    fun loadExtraTunes(): List<Score> = load("extraTunes") { emptyList<Score>() }
+    fun saveExtraTunes(l: List<Score>) = save("extraTunes", l)
     fun saveScores(s: List<Score>) = save("scores", s)
 
     fun loadSettings(): AppSettings = load("settings") { AppSettings() }.let { s ->

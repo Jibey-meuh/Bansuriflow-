@@ -54,6 +54,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _flute = MutableStateFlow(storage.loadFlute())
     val flute: StateFlow<FluteConfig> = _flute.asStateFlow()
 
+    private val _progress = MutableStateFlow(storage.loadProgress())
+    /** Historique de jeu : niveau, séries, succès… */
+    val progress: StateFlow<com.bansuriflow.core.ProgressData> = _progress.asStateFlow()
+
+    /**
+     * Enregistre une séance de jeu et renvoie les succès qu'elle vient de débloquer.
+     * Les séances trop courtes (moins de 3 notes jouées et 20 s) ne comptent pas.
+     */
+    fun recordSession(title: String, s: com.bansuriflow.core.PerformanceScorer.Summary, seconds: Int, finished: Boolean):
+        List<com.bansuriflow.core.Achievement> {
+        if (s.played < 3 && seconds < 20) return emptyList()
+        val today = java.time.LocalDate.now()
+        val before = com.bansuriflow.core.Progress.achievements(_progress.value, today).filter { it.unlocked }.map { it.id }.toSet()
+        val session = com.bansuriflow.core.PlaySession(today.toString(), title, s.total, s.pitchAvg, s.rhythmAvg,
+            s.played, s.count, s.perfect, s.maxCombo, seconds, finished)
+        val p = _progress.value.copy(sessions = (_progress.value.sessions + session).takeLast(3000))
+        _progress.value = p; storage.saveProgress(p)
+        return com.bansuriflow.core.Progress.achievements(p, today).filter { it.unlocked && it.id !in before }
+    }
+
+    fun setDailyGoal(minutes: Int) {
+        val p = _progress.value.copy(dailyGoalMinutes = minutes.coerceIn(5, 120))
+        _progress.value = p; storage.saveProgress(p)
+    }
+
+    private val _extraTunes = MutableStateFlow(storage.loadExtraTunes())
+    /** Airs faciles trouvés en ligne et gardés dans la liste. */
+    val extraTunes: StateFlow<List<Score>> = _extraTunes.asStateFlow()
+    fun addExtraTunes(l: List<Score>) {
+        val known = (_extraTunes.value.map { it.title } + com.bansuriflow.core.Repertoire.builtinTitles).map { it.lowercase() }.toSet()
+        val v = _extraTunes.value + l.filter { it.title.lowercase() !in known }.distinctBy { it.title.lowercase() }
+        _extraTunes.value = v; storage.saveExtraTunes(v)
+    }
+
     private val _scores = MutableStateFlow(storage.loadScores())
     val scores: StateFlow<List<Score>> = _scores.asStateFlow()
 

@@ -263,3 +263,29 @@ class SheetMusicTest {
         org.junit.Assert.assertEquals(orig, got)
     }
 }
+
+class ProgressTest {
+    @org.junit.Test
+    fun levelsStreaksAchievements() {
+        val today = java.time.LocalDate.of(2026, 12, 16)
+        fun s(day: Long, pts: Int, pitch: Int, rhythm: Int, combo: Int = 3, fin: Boolean = true) =
+            PlaySession(today.minusDays(day).toString(), "Air", pts, pitch, rhythm, 18, 20, 5, combo, 300, fin)
+        val d = ProgressData(listOf(s(3, 500, 50, 40), s(2, 900, 70, 60), s(1, 1500, 85, 82, 12), s(0, 1800, 92, 88, 26)))
+        org.junit.Assert.assertEquals(4, Progress.streak(d, today))
+        org.junit.Assert.assertEquals(4, Progress.bestStreak(d))
+        val xp = Progress.xp(d)
+        org.junit.Assert.assertTrue(Progress.level(xp) >= 2)
+        org.junit.Assert.assertTrue(xp >= Progress.xpFor(Progress.level(xp)) && xp < Progress.xpFor(Progress.level(xp) + 1))
+        val (a, b) = Progress.startVsNow(d)!!
+        org.junit.Assert.assertTrue(b > a)
+        val ach = Progress.achievements(d, today).filter { it.unlocked }.map { it.id }
+        org.junit.Assert.assertTrue(ach.containsAll(listOf("first", "finish", "streak3", "combo10", "combo25", "pitch90", "master1")))
+        org.junit.Assert.assertNotNull(Progress.dailyChallenge(d, listOf("Air", "Autre"), today))
+        org.junit.Assert.assertEquals(14, Progress.lastDays(d, today).size)
+        // Air trouvé en ligne : conversion en Sa = Do puis proposition
+        val m = Melody("Test", 90, listOf(MelodyNote(62, 1.0), MelodyNote(64, 1.0), MelodyNote(null, 1.0), MelodyNote(67, 2.0)))
+        val sc = Repertoire.toCSargam(m)
+        org.junit.Assert.assertEquals("R G _ P:2", sc.text)
+        org.junit.Assert.assertTrue(Repertoire.tunes(FluteConfig(), listOf(sc)).any { it.score.title == "Test" })
+    }
+}

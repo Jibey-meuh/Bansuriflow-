@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bansuriflow.ui.AppViewModel
 import com.bansuriflow.ui.FluteScreen
+import com.bansuriflow.ui.HomeScreen
 import com.bansuriflow.ui.PlayScreen
 import com.bansuriflow.ui.ScoresScreen
 import com.bansuriflow.ui.SettingsScreen
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: String) {
-    PLAY("Partitions", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
+    HOME("Accueil", "★"), PLAY("Partitions", "♪"), TUNER("Accordeur", "◎"), FLUTE("Ma flûte", "⦾"), SETTINGS("Réglages", "⚙")
 }
 
 @Composable
@@ -66,7 +67,7 @@ private fun App(vm: AppViewModel = viewModel()) {
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasMic = it }
     LaunchedEffect(Unit) { if (!hasMic) askMic.launch(Manifest.permission.RECORD_AUDIO) }
 
-    var tab by rememberSaveable { mutableStateOf(Tab.PLAY) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var playingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val scores by vm.scores.collectAsStateWithLifecycle()
 
@@ -80,7 +81,7 @@ private fun App(vm: AppViewModel = viewModel()) {
     BackHandler {
         when {
             playing != null -> playingIndex = null
-            tab != Tab.PLAY -> tab = Tab.PLAY
+            tab != Tab.HOME -> tab = Tab.HOME
             else -> {
                 val now = System.currentTimeMillis()
                 backPresses = if (now - lastBack < 2500) backPresses + 1 else 1
@@ -119,12 +120,13 @@ private fun App(vm: AppViewModel = viewModel()) {
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (!hasMic && tab != Tab.SETTINGS && tab != Tab.PLAY) {
+            if (!hasMic && tab != Tab.SETTINGS && tab != Tab.PLAY && tab != Tab.HOME) {
                 Column(Modifier.padding(24.dp)) {
                     Text("L'app a besoin du micro pour entendre votre flûte. Rien n'est enregistré ni envoyé.")
                     Button(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Autoriser le micro") }
                 }
             } else when (tab) {
+                Tab.HOME -> HomeScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
                 Tab.PLAY -> ScoresScreen(vm) { i -> if (hasMic) playingIndex = i else askMic.launch(Manifest.permission.RECORD_AUDIO) }
                 Tab.TUNER -> TunerScreen(vm)
                 Tab.FLUTE -> FluteScreen(vm)

@@ -136,14 +136,26 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
         }
     }
 
+    // ---- Progression : chaque partie est notée dans l'historique ----
+    var playSeconds by remember { mutableStateOf(0.0) }
+    var recorded by remember { mutableStateOf(false) }
+    val newAchievements = remember { mutableStateListOf<com.bansuriflow.core.Achievement>() }
+    fun saveSession(finished: Boolean) {
+        if (recorded || playSeconds < 1.0) return
+        recorded = true
+        newAchievements.addAll(vm.recordSession(score.title, scorer.summary(), playSeconds.toInt(), finished))
+    }
+
     fun resetAll() {
+        saveSession(false)
+        recorded = false; playSeconds = 0.0
         engine.reset(); scorer.reset(); popups.clear(); frame++
     }
 
     DisposableEffect(Unit) {
         vm.startListening()
         vm.audio.start()
-        onDispose { vm.setTakeRecording(false); vm.stopListening(); vm.audio.stop() }
+        onDispose { saveSession(false); vm.setTakeRecording(false); vm.stopListening(); vm.audio.stop() }
     }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
@@ -152,6 +164,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
         while (playing && !engine.finished) {
             withFrameNanos { now ->
                 val before = engine.beat
+                playSeconds += (now - last) / 1e9
                 engine.update((now - last) / 1e9, heard)
                 val after = engine.beat
                 scorer.waitMode = waitMode
@@ -171,7 +184,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 frame++
             }
         }
-        if (engine.finished) scorer.finalizeUpTo(Double.MAX_VALUE)
+        if (engine.finished) { scorer.finalizeUpTo(Double.MAX_VALUE); saveSession(true) }
         playing = false
         vm.setTakeRecording(false)
         vm.audio.mixer.clear()
@@ -189,7 +202,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
 
     fun togglePlay() {
         if (engine.finished) resetAll()
-        if (!playing && engine.beat <= -2.0 && recordTake) vm.newTake()
+        if (!playing && engine.beat <= -2.0) { newAchievements.clear(); if (recordTake) vm.newTake() }
         playing = !playing
     }
 
@@ -367,6 +380,9 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 Text("${s.total} points · meilleur combo ×${s.maxCombo}", fontWeight = FontWeight.Bold, color = bc.num, fontSize = 18.sp)
                 Text("${s.played} notes réussies sur ${s.count}, dont ${s.perfect} parfaites", color = bc.ink)
                 if (s.played > 0) Text("Justesse ${s.pitchAvg} % · Rythme ${s.rhythmAvg} %", color = bc.ink)
+                newAchievements.forEach { a ->
+                    Text("🏅 Nouveau succès : ${a.icon} ${a.title}", color = bc.hot, fontWeight = FontWeight.Bold)
+                }
                 if (takeSeconds > 0.5) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Seg(listOf("▶ Réécouter ma prise"), -1, { vm.playTake() }, Modifier.weight(1.3f))

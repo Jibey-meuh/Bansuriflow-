@@ -67,7 +67,8 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(initialTab) }
 
-    val tunes = remember(flute) { Repertoire.tunes(flute) }
+    val extraTunes by vm.extraTunes.collectAsStateWithLifecycle()
+    val tunes = remember(flute, extraTunes) { Repertoire.tunes(flute, extraTunes) }
     val scales = remember(flute) { Repertoire.scales(flute) }
     val available = remember(flute) {
         flute.fingerings.map { it.swara to it.octave }.distinct()
@@ -112,6 +113,41 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
         }
     }
 
+    /** Va chercher d'autres airs faciles et libres, garde seulement ceux jouables avec la flûte. */
+    fun findMoreEasy() {
+        scope.launch {
+            message = null
+            val known = tunes.map { it.score.title }
+            val found = ArrayList<com.bansuriflow.core.Melody>()
+            runCatching {
+                if (settings.geminiApiKey.isNotBlank()) {
+                    busy = "L'IA cherche des airs faciles du domaine public…"
+                    val q = "very easy beginner melodies (children's songs, old popular songs, folk songs from around the world), " +
+                        "different from: " + known.joinToString(", ")
+                    TuneSearch.searchAi(settings.geminiApiKey, settings.aiModel, q).mapNotNullTo(found) { it.melody }
+                } else {
+                    val queries = listOf("waltz", "polka", "air", "march", "lullaby", "slow air")
+                    val q = queries[(extraTunes.size / 3) % queries.size]
+                    busy = "Recherche d'airs simples sur The Session…"
+                    val list = TuneSearch.searchSession(q).filter { t -> known.none { it.equals(t.title, true) } }.take(8)
+                    list.forEachIndexed { i, t ->
+                        busy = "Vérification des airs ${i + 1}/${list.size}…"
+                        runCatching { TuneSearch.loadSession(t) }.getOrNull()?.melody?.let { found += it }
+                    }
+                }
+            }.onFailure { message = it.message }
+            val keep = found.filter { m ->
+                m.notes.size <= 90 && runCatching { Repertoire.evaluate(m, flute).second }.getOrNull()
+                    .let { it == Playability.EASY || it == Playability.OK }
+            }
+            vm.addExtraTunes(keep.map { Repertoire.toCSargam(it) })
+            if (message == null) message = if (keep.isEmpty()) "Pas de nouvel air jouable trouvé cette fois. Réessayez : la recherche change à chaque fois."
+                else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} facile${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓" +
+                    if (settings.geminiApiKey.isBlank()) " (avec votre clé IA gratuite, la recherche propose aussi des comptines et chansons connues)" else ""
+            busy = null
+        }
+    }
+
     fun searchAi() {
         if (query.isBlank()) return
         if (settings.geminiApiKey.isBlank()) { message = "Pour l'IA, ajoutez d'abord votre clé gratuite dans Réglages › IA."; return }
@@ -141,6 +177,17 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
 
                 when (tab) {
                     0, 1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (tab == 0) item {
+                            OutlinedButton(enabled = busy == null, onClick = ::findMoreEasy, modifier = Modifier.fillMaxWidth()) {
+                                Text("🔄 Chercher d'autres airs faciles et libres")
+                            }
+                            busy?.let {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CircularProgressIndicator(Modifier.padding(2.dp), color = bc.hot)
+                                    Text(it, color = bc.ink)
+                                }
+                            }
+                        }
                         items(if (tab == 0) tunes else scales) { s -> SuggestionCard(s, settings, flute.saMidi, ::add) }
                     }
                     else -> Column {
