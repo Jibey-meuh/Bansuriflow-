@@ -71,14 +71,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _sampleVersion = MutableStateFlow(0)          // change quand un enregistrement change
     val sampleVersion: StateFlow<Int> = _sampleVersion.asStateFlow()
 
-    /** Enregistre le son d'un doigté (10,5 s). Le micro d'écoute est coupé pendant ce temps. */
-    fun recordSample(f: com.bansuriflow.core.Fingering, onResult: (String?) -> Unit) {
+    /** Enregistre le son d'un doigté ([seconds] s, on n'en garde qu'un extrait). Le micro d'écoute est coupé pendant ce temps. */
+    fun recordSample(f: com.bansuriflow.core.Fingering, seconds: Double = 10.0, onResult: (String?) -> Unit) {
         if (_recording.value != null) return
         val wasListening = listenJob?.isActive == true
         stopListening()
         _recording.value = samples.key(f)
         viewModelScope.launch {
-            val err = runCatching { samples.record(f) }.getOrElse { it.message ?: "Erreur d'enregistrement" }
+            val err = runCatching { samples.record(f, seconds) }.getOrElse { it.message ?: "Erreur d'enregistrement" }
             _recording.value = null
             _sampleVersion.value++
             if (wasListening) startListening()

@@ -114,7 +114,7 @@ fun FluteScreen(vm: AppViewModel) {
             HorizontalDivider()
             Text("Doigtés (touchez un trou pour le changer)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "« Enregistrer le son » : touchez, puis jouez la note pendant 10 secondes. Ces sons servent " +
+                "« Enregistrer le son » : touchez, puis jouez la note pendant 10 secondes (l'app n'en garde que le passage le plus régulier, 1,5 s). Ces sons servent " +
                     "d'accompagnement « Mes enregistrements » pendant le jeu.",
                 style = MaterialTheme.typography.bodySmall,
             )

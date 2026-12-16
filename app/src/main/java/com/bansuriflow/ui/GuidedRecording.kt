@@ -55,10 +55,12 @@ private enum class GuidePhase { WAIT, RECORD, SAVED }
 private const val STABLE_CENTS = 35.0
 /** Temps pendant lequel la note doit rester stable avant que l'enregistrement démarre. */
 private const val GUIDE_STEADY_MS = 700L
+/** Durée de l'enregistrement de chaque trou, en secondes. */
+private const val GUIDE_RECORD_SECONDS = 4
 
 /**
  * Enregistrement « trou par trou » : tous les trous bouchés, puis on ouvre un trou de plus à chaque étape.
- * Pour chaque doigté, l'app attend une note stable, reconnaît laquelle c'est, l'enregistre 10 s,
+ * Pour chaque doigté, l'app attend une note stable, reconnaît laquelle c'est, l'enregistre 4 s (on en garde l'extrait le plus stable),
  * puis met à jour (ou ajoute) ce doigté dans « Ma flûte » avec la note et la justesse mesurées.
  */
 @Composable
@@ -72,7 +74,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(GuidePhase.WAIT) }
     var message by remember { mutableStateOf<String?>(null) }
-    var secondsLeft by remember { mutableIntStateOf(10) }
+    var secondsLeft by remember { mutableIntStateOf(GUIDE_RECORD_SECONDS) }
     var steady by remember { mutableStateOf(0f) }
     var current by remember { mutableStateOf<Fingering?>(null) }
     val results = remember { mutableStateListOf<String>() }
@@ -98,7 +100,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
         onDispose { vm.stopListening() }
     }
 
-    // 1) On attend une note stable, on la reconnaît, puis on l'enregistre 10 s.
+    // 1) On attend une note stable, on la reconnaît, puis on l'enregistre 4 s.
     LaunchedEffect(step, phase) {
         if (phase != GuidePhase.WAIT || holes == null) return@LaunchedEffect
         steady = 0f
@@ -123,7 +125,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
         current = measured
         message = null
         phase = GuidePhase.RECORD
-        vm.recordSample(measured) { err ->
+        vm.recordSample(measured, GUIDE_RECORD_SECONDS.toDouble()) { err ->
             if (err == null) {
                 val (updated, added) = HoleByHole.applyTo(vm.flute.value, measured)
                 vm.updateFlute(updated)
@@ -138,7 +140,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
     // 2) Compte à rebours pendant l'enregistrement.
     LaunchedEffect(phase) {
         if (phase == GuidePhase.RECORD) {
-            secondsLeft = 10
+            secondsLeft = GUIDE_RECORD_SECONDS
             while (secondsLeft > 0 && phase == GuidePhase.RECORD) { delay(1000); secondsLeft-- }
         }
     }
@@ -193,7 +195,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                         GuidePhase.WAIT -> {
                             Text(
                                 "Bouchez les trous comme sur le dessin et jouez, souffle normal. " +
-                                    "Dès que la note est stable, tenez-la : l'enregistrement de 10 secondes démarre tout seul.",
+                                    "Dès que la note est stable, tenez-la : l'enregistrement de 4 secondes démarre tout seul.",
                                 color = bc.ink, textAlign = TextAlign.Center,
                                 style = TextStyle(fontFamily = Mukta, fontSize = 15.sp),
                             )

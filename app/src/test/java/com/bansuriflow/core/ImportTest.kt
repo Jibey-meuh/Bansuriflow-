@@ -183,3 +183,28 @@ class HoleByHoleTest {
         org.junit.Assert.assertTrue(HoleByHole.applyTo(flute, odd).second)
     }
 }
+
+class StableExtractTest {
+    @org.junit.Test
+    fun keepsSteadyMiddle() {
+        val sr = 44100
+        // 0,5 s de silence, attaque bruyante 0,4 s, puis note régulière 2 s, puis fin qui baisse
+        val data = FloatArray(sr * 4) { i ->
+            val t = i.toDouble() / sr
+            val amp = when {
+                t < 0.5 -> 0.0
+                t < 0.9 -> 0.8 * kotlin.math.abs(kotlin.math.sin(t * 40))
+                t < 2.9 -> 0.5
+                t < 3.4 -> 0.5 * (3.4 - t) / 0.5
+                else -> 0.0
+            }
+            (amp * kotlin.math.sin(2 * Math.PI * 440 * t)).toFloat()
+        }
+        val r = StableExtract.find(data, sr, 1.5)!!
+        val start = r.first.toDouble() / sr
+        val end = (r.first + r.second).toDouble() / sr
+        org.junit.Assert.assertTrue("début $start", start >= 0.85)
+        org.junit.Assert.assertTrue("fin $end", end <= 3.0)
+        org.junit.Assert.assertEquals(1.5, r.second.toDouble() / sr, 0.05)
+    }
+}

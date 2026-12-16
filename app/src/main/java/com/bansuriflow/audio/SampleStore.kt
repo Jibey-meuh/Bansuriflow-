@@ -34,13 +34,14 @@ class SampleStore(context: Context) {
     }
 
     /**
-     * Enregistre 10,5 s au micro, garde la note à partir de son attaque (10 s max), et règle le volume.
+     * Enregistre [seconds] secondes au micro, puis ne garde que l'extrait le plus stable de la note
+     * ([KEEP_SECONDS] s, sans l'attaque ni la fin), et règle le volume.
      * Renvoie un message d'erreur, ou null si tout va bien.
      */
     @SuppressLint("MissingPermission")
-    suspend fun record(f: Fingering): String? = withContext(Dispatchers.IO) {
+    suspend fun record(f: Fingering, seconds: Double = 10.0): String? = withContext(Dispatchers.IO) {
         val sr = AudioOut.SAMPLE_RATE
-        val total = (sr * 10.5).toInt()
+        val total = (sr * seconds).toInt()
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val rec = AudioRecord(MediaRecorder.AudioSource.MIC, sr, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, 8192 * 4))
@@ -57,15 +58,17 @@ class SampleStore(context: Context) {
             runCatching { rec.stop() }
             rec.release()
         }
-        val peak = data.maxOf { abs(it) }
-        if (peak < 0.02f) return@withContext "Son trop faible : jouez la note plus près du téléphone."
-        val start = (data.indexOfFirst { abs(it) > peak * 0.2f } - sr / 100).coerceAtLeast(0)
-        val len = minOf(sr * 10, data.size - start)
-        if (len < sr / 2) return@withContext "Note trop courte : commencez à jouer juste après avoir touché le bouton, et tenez-la 10 secondes."
-        val gain = 0.7f / peak
-        val fade = sr / 200
+        val peakAll = data.maxOf { abs(it) }
+        if (peakAll < 0.02f) return@withContext "Son trop faible : jouez la note plus près du téléphone."
+        val range = StableExtract.find(data, sr, KEEP_SECONDS)
+            ?: return@withContext "Note trop courte ou trop irrégulière : tenez-la bien droite pendant tout l'enregistrement."
+        val (start, len) = range
+        var peak = 0f
+        for (i in start until start + len) peak = maxOf(peak, abs(data[i]))
+        val gain = 0.7f / peak.coerceAtLeast(1e-4f)
+        val fade = sr / 50
         val out = FloatArray(len) { i ->
-            val env = if (i < fade) i.toFloat() / fade else if (i > len - fade * 4) (len - i).toFloat() / (fade * 4) else 1f
+            val env = if (i < fade) i.toFloat() / fade else if (i > len - fade) (len - i).toFloat() / fade else 1f
             data[start + i] * gain * env
         }
         val bb = ByteBuffer.allocate(out.size * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -73,5 +76,10 @@ class SampleStore(context: Context) {
         file(key(f)).writeBytes(bb.array())
         cache.remove(key(f))
         null
+    }
+
+    companion object {
+        /** Longueur de l'extrait gardé pour chaque note, en secondes. */
+        const val KEEP_SECONDS = 1.5
     }
 }
