@@ -39,8 +39,8 @@ data class AiConfig(val provider: AiProvider, val key: String, val textModel: St
 
 /**
  * Point d'entrée unique pour l'IA de l'app.
- * Avec votre propre clé (Réglages › IA), l'app utilise le fournisseur choisi.
- * Sinon, elle utilise la clé Groq intégrée à l'APK (si elle a été ajoutée aux secrets GitHub).
+ * L'app utilise uniquement Groq.
+ * La clé est intégrée à l'APK au moment de la compilation (secret GitHub GROQ_API_KEY).
  */
 object AiClient {
     class AiError(msg: String) : Exception(msg)
@@ -49,27 +49,18 @@ object AiClient {
 
     val builtInKey: String get() = BuildConfig.GROQ_API_KEY
 
+    /** L'app utilise uniquement Groq, avec la clé intégrée à l'APK. */
+    @Suppress("UNUSED_PARAMETER")
     fun configFor(s: AppSettings): AiConfig? {
-        if (s.geminiApiKey.isNotBlank()) {
-            val p = s.aiProvider
-            val model = s.aiModel.trim()
-            return AiConfig(
-                p, s.geminiApiKey.trim(),
-                textModel = model.ifBlank { p.textModel }, visionModel = model.ifBlank { p.visionModel },
-                baseUrl = s.aiBaseUrl.trim().ifBlank { p.baseUrl }.trimEnd('/'), builtIn = false,
-            )
-        }
-        if (builtInKey.isNotBlank()) {
-            val p = AiProvider.GROQ
-            return AiConfig(p, builtInKey, p.textModel, p.visionModel, p.baseUrl, builtIn = true)
-        }
-        return null
+        if (builtInKey.isBlank()) return null
+        val p = AiProvider.GROQ
+        return AiConfig(p, builtInKey, p.textModel, p.visionModel, p.baseUrl, builtIn = true)
     }
 
     fun available(s: AppSettings) = configFor(s) != null
 
     private fun need(s: AppSettings) = configFor(s)
-        ?: throw AiError("Aucune IA disponible : ajoutez une clé gratuite dans Réglages › IA (Groq, Gemini ou autre).")
+        ?: throw AiError("L'IA n'est pas disponible dans cette version de l'app.")
 
     suspend fun ask(s: AppSettings, prompt: String): String = run(need(s), prompt, null)
 
@@ -149,10 +140,10 @@ object AiClient {
     private fun explain(c: AiConfig, code: Int, body: String): String {
         val who = if (c.builtIn) "la clé intégrée de l'app" else "votre clé ${c.provider.label}"
         return when (code) {
-            401, 403 -> "Clé refusée ($who). " + if (c.builtIn) "Ajoutez votre propre clé gratuite dans Réglages › IA." else "Vérifiez-la dans Réglages › IA."
-            404 -> "Modèle « ${c.textModel} » introuvable chez ${c.provider.label} : changez-le dans Réglages › IA."
+            401, 403 -> "Clé refusée ($who). Il faut mettre à jour l'app."
+            404 -> "Modèle « ${c.textModel} » introuvable chez ${c.provider.label}. Il faut mettre à jour l'app."
             413 -> "Photo trop lourde pour ${c.provider.label}. Essayez une photo plus petite ou recadrée."
-            429 -> "Limite gratuite atteinte ($who). Réessayez dans une minute, ou ajoutez votre propre clé dans Réglages › IA."
+            429 -> "Limite gratuite de Groq atteinte. Réessayez dans une minute (ou demain si ça dure)."
             else -> "Erreur de ${c.provider.label} (code $code). " + body.take(160)
         }
     }

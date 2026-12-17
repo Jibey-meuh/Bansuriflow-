@@ -457,7 +457,7 @@ private fun holesLabel(holes: List<HoleState>): String {
 }
 
 /** Nombre de trous bouchés (demi-trou = ½) et couleur du dernier trou bouché. */
-private fun holesBadge(holes: List<HoleState>): Pair<String, Int> {
+internal fun holesBadge(holes: List<HoleState>): Pair<String, Int> {
     val closed = holes.count { it == HoleState.CLOSED }
     val half = holes.any { it == HoleState.HALF }
     val last = holes.indexOfLast { it != HoleState.OPEN }

@@ -32,10 +32,12 @@ object ScoreExport {
     private fun dir(ctx: Context) = File(ctx.cacheDir, "exports").apply { mkdirs() }
     private fun safeName(t: String) = t.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifBlank { "partition" }.take(60)
 
-    fun appText(score: Score) = "# ${score.title} — ${score.bpm} BPM (notation BansuriFlow)\n${score.text}\n"
+    /** Texte en lettres internationales (C4 D4 E4…), lisible par n'importe quel musicien et réimportable. */
+    fun appText(score: Score, flute: FluteConfig, settings: AppSettings) =
+        com.bansuriflow.core.LetterNotation.format(score, flute.saMidi, settings.beatsPerBar)
 
     fun abc(score: Score, flute: FluteConfig, settings: AppSettings) =
-        SheetMusic.toAbc(score, flute.saMidi, settings.beatsPerBar, "Pour bansuri en " + NoteNames.western(flute.saMidi, settings.naming).trimEnd { it.isDigit() || it == '-' })
+        SheetMusic.toAbc(score, flute.saMidi, settings.beatsPerBar, "Pour bansuri en " + NoteNames.western(flute.saMidi, com.bansuriflow.core.NoteNaming.LETTERS).trimEnd { it.isDigit() || it == '-' })
 
     fun textFile(ctx: Context, score: Score, content: String, ext: String): File =
         File(dir(ctx), safeName(score.title) + "." + ext).apply { writeText(content) }
@@ -99,9 +101,9 @@ object ScoreExport {
     private fun drawHeader(c: Canvas, s: Sheet, p: Map<String, Paint>, page: Int) {
         if (page == 0) {
             c.drawText(s.title, PAGE_W / 2, MARGIN + 18f, p["title"]!!)
-            val naming = s.settings.naming.label.substringBefore(" (")
+            val naming = "lettres (C D E)"
             c.drawText(
-                "Bansuri en ${NoteNames.western(s.flute.saMidi, s.settings.naming).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${s.bpm} · noms des notes : $naming · " +
+                "Bansuri en ${NoteNames.western(s.flute.saMidi, com.bansuriflow.core.NoteNaming.LETTERS).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${s.bpm} · noms des notes : $naming · " +
                     "chiffre = trous bouchés (≈ = note la plus proche)",
                 PAGE_W / 2, MARGIN + 34f, p["sub"]!!,
             )
@@ -170,7 +172,7 @@ object ScoreExport {
                     val src = n.source
                     if (src != null && src !== prevSource) {
                         val sw = src.swara!!
-                        c.drawText(NoteNames.display(sw, src.octave, s.flute.saMidi, s.settings.naming), cx, yb + 5.2f * SP, p["name"]!!)
+                        c.drawText(NoteNames.western(s.flute.saMidi + sw.semitone + 12 * src.octave, com.bansuriflow.core.NoteNaming.LETTERS), cx, yb + 5.2f * SP, p["name"]!!)
                         val approx = s.flute.fingeringFor(sw, src.octave) == null
                         s.flute.nearestFingering(sw, src.octave)?.let { f ->
                             val closed = f.holes.count { it == HoleState.CLOSED }
@@ -309,8 +311,8 @@ object ScoreExport {
         c.scale(k, k)
         val p = paints()
         c.drawText(s.title, PAGE_W / 2, MARGIN + 18f, p["title"]!!)
-        val naming = settings.naming.label.substringBefore(" (")
-        c.drawText("Bansuri en ${NoteNames.western(flute.saMidi, settings.naming).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${score.bpm} · noms des notes : $naming · chiffre = trous bouchés (≈ = note la plus proche)",
+        val naming = "lettres (C D E)"
+        c.drawText("Bansuri en ${NoteNames.western(flute.saMidi, com.bansuriflow.core.NoteNaming.LETTERS).trimEnd { it.isDigit() || it == '-' }} · ♩ = ${score.bpm} · noms des notes : $naming · chiffre = trous bouchés (≈ = note la plus proche)",
             PAGE_W / 2, MARGIN + 34f, p["sub"]!!)
         var y = MARGIN + s.headerH + 6f * SP
         for (i in s.systems.indices) { drawSystem(c, s, p, i, y); y += s.systemH }

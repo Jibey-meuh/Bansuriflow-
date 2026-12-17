@@ -16,8 +16,8 @@ android {
         applicationId = "com.bansuriflow"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.11.0"
+        versionCode = 19
+        versionName = "0.12.0"
         // Clé Groq intégrée : lue dans le secret GitHub « GROQ_API_KEY » au moment de la compilation (vide sinon).
         val groqKey = (System.getenv("GROQ_API_KEY") ?: "").trim().replace("\"", "")
         buildConfigField("String", "GROQ_API_KEY", "\"$groqKey\"")

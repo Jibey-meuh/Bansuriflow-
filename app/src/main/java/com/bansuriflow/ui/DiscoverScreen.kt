@@ -150,14 +150,14 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             vm.addExtraTunes(keep.map { Repertoire.toCSargam(it) })
             if (message == null) message = if (keep.isEmpty()) "Pas de nouvel air jouable trouvé cette fois. Réessayez : la recherche change à chaque fois."
                 else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} facile${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓" +
-                    if (!com.bansuriflow.ai.AiClient.available(settings)) " (avec une clé IA gratuite, la recherche propose aussi des comptines et chansons connues)" else ""
+                    if (!com.bansuriflow.ai.AiClient.available(settings)) "" else ""
             busy = null
         }
     }
 
     fun searchAi() {
         if (query.isBlank()) return
-        if (!com.bansuriflow.ai.AiClient.available(settings)) { message = "Pour l'IA, ajoutez d'abord une clé gratuite dans Réglages › IA."; return }
+        if (!com.bansuriflow.ai.AiClient.available(settings)) { message = "L'IA n'est pas disponible dans cette version de l'app."; return }
         scope.launch {
             busy = "L'IA cherche des airs du domaine public…"; message = null; online.clear()
             runCatching { TuneSearch.searchAi(settings, query) }

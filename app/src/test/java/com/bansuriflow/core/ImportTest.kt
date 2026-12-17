@@ -452,3 +452,35 @@ class AudioTranscriberTest {
         assertTrue(r.isFailure)
     }
 }
+
+class LetterAndComposerTest {
+    @Test fun lettersRoundTrip() {
+        val sc = Score("Essai", 100, "S R:0.5 G:0.5 _ P:2 S'")
+        val txt = LetterNotation.format(sc, 64)   // flûte en Mi : Sa = E4
+        assertTrue(txt, txt.contains("E4 F#4:0.5 G#4:0.5 r B4:2"))
+        assertTrue(LetterNotation.looksLikeLetters(txt))
+        assertTrue(!LetterNotation.looksLikeLetters("S R G m P"))
+        val m = LetterNotation.parse(txt, "x")
+        assertEquals(100, m.bpm); assertEquals("Essai", m.title)
+        assertEquals(listOf(64, 66, 68, null, 71, 76), m.notes.map { it.midi })
+        assertEquals(listOf(1.0, 0.5, 0.5, 1.0, 2.0, 1.0), m.notes.map { it.beats })
+        val f = ScoreImporter.import("a.txt", txt.toByteArray(), FluteConfig())
+        assertEquals(0, f.shiftSemitones)
+        assertEquals("S R:0.5 G:0.5 _ P:2 S'", f.score.text)
+    }
+
+    @Test fun composerFillsGapsAndTrimsOverlaps() {
+        val p = listOf(
+            PlacedNote(1, 0.0, 1.0, Swara.SA),
+            PlacedNote(2, 2.0, 1.0, Swara.RE),      // trou d'un temps avant
+            PlacedNote(3, 2.5, 1.0, Swara.GA),      // chevauche Re : Re raccourci à ½
+        )
+        val n = Composer.toScoreNotes(p)
+        assertEquals("S _ R:0.5 G", SargamParser.format(n))
+        val back = Composer.place(SargamParser.parse("S _ R:0.5 G"))
+        assertEquals(listOf(0.0, 1.0, 2.0, 2.5), back.map { it.start })
+        assertEquals(0.75, Composer.snap(0.8, 0.25), 1e-9)
+        assertEquals(1.0, Composer.snap(0.8, 1.0), 1e-9)
+        assertEquals("_:0.5 S", SargamParser.format(Composer.toScoreNotes(listOf(PlacedNote(1, 0.5, 1.0, Swara.SA)))))
+    }
+}

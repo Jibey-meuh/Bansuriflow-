@@ -53,6 +53,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val flute by vm.flute.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }
+    var composing by remember { mutableStateOf<Int?>(null) }
+    var textDraft by remember { mutableStateOf<Score?>(null) }
     var exporting by remember { mutableStateOf<Int?>(null) }
     var discover by remember { mutableStateOf<Int?>(null) }  // onglet ouvert de « Idées pour ma flûte »   // -1 = nouvelle partition
     val importState by vm.importState.collectAsStateWithLifecycle()
@@ -60,7 +62,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     var photoMenu by remember { mutableStateOf(false) }
     var fromSound by remember { mutableStateOf(false) }
     if (fromSound) AudioScoreDialog(vm, onClose = { fromSound = false })
-    var askKey by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var noAi by remember { mutableStateOf(false) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -73,7 +75,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         if (ok) photoUri?.let { vm.importPhoto(it) }
     }
     fun withKey(action: () -> Unit) {
-        if (!com.bansuriflow.ai.AiClient.available(settings)) askKey = action else action()
+        if (!com.bansuriflow.ai.AiClient.available(settings)) noAi = true else action()
     }
     fun launchCamera() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
@@ -85,7 +87,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Partitions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
-            Button(onClick = { editing = -1 }) { Text("+ Nouvelle partition") }
+            Button(onClick = { composing = -1 }) { Text("+ Composer une partition") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { discover = 0 }) { Text("✨ Idées pour ma flûte") }
                 OutlinedButton(onClick = { discover = 2 }) { Text("🔎 Chercher en ligne") }
@@ -107,7 +109,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
             }
             OutlinedButton(onClick = { fromSound = true }) { Text("🎤 Depuis un enregistrement sonore") }
             Text(
-                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte. La partition est adaptée " +
+                "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte en lettres (C4 D4:0.5 E4 r…). La partition est adaptée " +
                     "automatiquement à la tonalité et aux notes de votre flûte.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -122,7 +124,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     Text("${s.bpm} BPM · ${runCatching { s.notes.size }.getOrDefault(0)} notes", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onPlay(i) }) { Text("Jouer") }
-                        OutlinedButton(onClick = { editing = i }) { Text("Modifier") }
+                        OutlinedButton(onClick = { composing = i }) { Text("Modifier") }
                         OutlinedButton(onClick = { exporting = i }) { Text("Exporter") }
                     }
                 }
@@ -154,13 +156,13 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         )
         ImportState.Idle -> {}
     }
-    askKey?.let { next ->
-        AiKeyDialog(
-            current = settings.geminiApiKey,
-            onSave = { key -> vm.updateSettings(settings.copy(geminiApiKey = key.trim(), aiProvider = com.bansuriflow.ai.AiProvider.GEMINI, aiModel = "")); askKey = null; next() },
-            onClose = { askKey = null },
-        )
-    }
+    if (noAi) AlertDialog(
+        onDismissRequest = { noAi = false },
+        title = { Text("IA indisponible") },
+        text = { Text("L'IA n'est pas disponible dans cette version de l'app.") },
+        confirmButton = { TextButton(onClick = { noAi = false }) { Text("OK") } },
+    )
+
 
     exporting?.let { idx ->
         scores.getOrNull(idx)?.let { sc -> ExportDialog(sc, flute, settings) { exporting = null } }
@@ -171,13 +173,26 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         ScoreEditor(
             saMidi = flute.saMidi,
             naming = settings.naming,
-            initial = scores.getOrNull(idx) ?: Score("Nouvelle partition", 70, "S R G m P"),
+            initial = textDraft ?: scores.getOrNull(idx) ?: Score("Nouvelle partition", 70, "S R G m P"),
             onSave = { s ->
                 vm.updateScores(if (idx < 0) scores + s else scores.toMutableList().also { it[idx] = s })
-                editing = null
+                editing = null; textDraft = null
             },
-            onDelete = if (idx >= 0) ({ vm.updateScores(scores.filterIndexed { j, _ -> j != idx }); editing = null }) else null,
-            onClose = { editing = null },
+            onDelete = if (idx >= 0) ({ vm.updateScores(scores.filterIndexed { j, _ -> j != idx }); editing = null; textDraft = null }) else null,
+            onClose = { editing = null; textDraft = null },
+        )
+    }
+    composing?.let { idx ->
+        ScoreComposer(
+            vm = vm,
+            initial = scores.getOrNull(idx) ?: Score("Ma partition", 80, ""),
+            onSave = { s ->
+                vm.updateScores(if (idx < 0) scores + s else scores.toMutableList().also { it[idx] = s })
+                composing = null
+            },
+            onDelete = if (idx >= 0) ({ vm.updateScores(scores.filterIndexed { j, _ -> j != idx }); composing = null }) else null,
+            onOpenText = { s -> textDraft = s; editing = idx; composing = null },
+            onClose = { composing = null },
         )
     }
 }
@@ -281,9 +296,9 @@ private fun ExportDialog(
                 Text("Choisissez le format, puis l'application où l'envoyer (mail, Drive, WhatsApp, impression…).",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
-                    val t = ScoreExport.appText(score)
+                    val t = ScoreExport.appText(score, flute, settings)
                     ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "txt"), "text/plain", score.title, t)
-                } }) { Text("Texte (notation de l'app)") }
+                } }) { Text("Texte (lettres C D E)") }
                 OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
                     val t = ScoreExport.abc(score, flute, settings)
                     ScoreExport.share(ctx, ScoreExport.textFile(ctx, score, t, "abc"), "text/plain", score.title, t)
