@@ -71,7 +71,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
         if (ok) photoUri?.let { vm.importPhoto(it) }
     }
     fun withKey(action: () -> Unit) {
-        if (settings.geminiApiKey.isBlank()) askKey = action else action()
+        if (!com.bansuriflow.ai.AiClient.available(settings)) askKey = action else action()
     }
     fun launchCamera() {
         val dir = File(ctx.cacheDir, "photos").apply { mkdirs() }
@@ -154,7 +154,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     askKey?.let { next ->
         AiKeyDialog(
             current = settings.geminiApiKey,
-            onSave = { key -> vm.updateSettings(settings.copy(geminiApiKey = key.trim())); askKey = null; next() },
+            onSave = { key -> vm.updateSettings(settings.copy(geminiApiKey = key.trim(), aiProvider = com.bansuriflow.ai.AiProvider.GEMINI, aiModel = "")); askKey = null; next() },
             onClose = { askKey = null },
         )
     }

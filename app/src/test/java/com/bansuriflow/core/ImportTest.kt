@@ -332,3 +332,54 @@ class HoleByHoleOctaveTest {
         org.junit.Assert.assertNull(HoleByHole.suggestTonic(f, mapOf(sa to f.saHz)))
     }
 }
+
+class FluteTypesTest {
+    @org.junit.Test fun everyTypeHasAConsistentMediumOctave() {
+        for (t in FluteType.entries) {
+            val f = DefaultFingerings.forType(t)
+            org.junit.Assert.assertTrue(t.name, f.all { it.holes.size == t.holeCount })
+            org.junit.Assert.assertEquals(t.holeCount, t.holeNames.size)
+            val med = f.filter { it.octave == Octave.MADHYA }.map { it.swara }.toSet()
+            org.junit.Assert.assertTrue("$t lacks Sa", Swara.SA in med)
+            for (sw in listOf(Swara.RE, Swara.GA, Swara.MA, Swara.PA, Swara.DHA, Swara.NI))
+                org.junit.Assert.assertTrue("$t lacks $sw", sw in med)
+            // Pas deux doigtés identiques (mêmes trous, même souffle)
+            org.junit.Assert.assertEquals(t.name, f.size, f.map { it.holes to it.breath }.distinct().size)
+        }
+    }
+
+    @org.junit.Test fun whistleExpectedIsUsedForMeasure() {
+        val fl = FluteConfig(type = FluteType.TIN_WHISTLE, holeCount = 6, saMidi = 74, fingerings = DefaultFingerings.forType(FluteType.TIN_WHISTLE))
+        val all = List(6) { HoleState.CLOSED }
+        // Le micro entend le Ré une octave trop bas : on garde Sa médium
+        val m = HoleByHole.measure(fl, fl.saHz / 2, all)
+        org.junit.Assert.assertEquals(Swara.SA, m.swara); org.junit.Assert.assertEquals(0, m.octave)
+        val hi = HoleByHole.measure(fl, fl.saHz * 2, all, Breath.STRONG)
+        org.junit.Assert.assertEquals(1, hi.octave)
+    }
+}
+
+class TuningTest {
+    @org.junit.Test fun suggestsTonicAndCents() {
+        val f = FluteConfig() // réglée en Mi4
+        // Flûte réelle en Ré4, 20 cents trop haute
+        val sa = 62.2
+        fun hz(m: Double) = 440.0 * Math.pow(2.0, (m - 69) / 12)
+        val heard = listOf(hz(sa) to 0, hz(sa + 2) to 2, hz(sa + 4) to 4, hz(sa + 7 + 0.05) to 7)
+        val (midi, cents) = HoleByHole.suggestTuning(f, heard)
+        org.junit.Assert.assertEquals(62, midi)
+        org.junit.Assert.assertTrue("$cents", cents in 18..25)
+        val (m2, c2) = HoleByHole.suggestTuning(f, listOf(hz(64.0) to 0))
+        org.junit.Assert.assertEquals(64, m2); org.junit.Assert.assertEquals(0, c2)
+    }
+
+    @org.junit.Test fun secondaryNaming() {
+        try {
+            NoteNames.secondary = NoteNaming.LETTERS
+            org.junit.Assert.assertEquals("Ré4(D4)", NoteNames.display(Swara.RE, 0, 60, NoteNaming.SOLFEGE))
+            org.junit.Assert.assertEquals("Ré(D)", NoteNames.pitchName(Swara.RE, 60, NoteNaming.SOLFEGE))
+            NoteNames.secondary = NoteNaming.SOLFEGE
+            org.junit.Assert.assertEquals("Ré4", NoteNames.display(Swara.RE, 0, 60, NoteNaming.SOLFEGE))
+        } finally { NoteNames.secondary = null }
+    }
+}

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bansuriflow.core.Breath
 import com.bansuriflow.core.Fingering
 import com.bansuriflow.core.HoleByHole
 import com.bansuriflow.core.HoleState
@@ -49,7 +50,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class GuidePhase { WAIT, RECORD, SAVED }
+private enum class GuidePhase { INTRO, WAIT, RECORD, SAVED }
 
 /** Une note doit rester stable (à ± cette valeur, en cents) pour être reconnue. */
 private const val STABLE_CENTS = 35.0
@@ -58,10 +59,14 @@ private const val GUIDE_STEADY_MS = 700L
 /** Durée de l'enregistrement de chaque trou, en secondes. */
 private const val GUIDE_RECORD_SECONDS = 4
 
+/** Une mesure : les trous, le souffle, la fréquence entendue et l'écart (demi-tons depuis Sa) attendu pour ce doigté. */
+private data class Heard(val holes: List<HoleState>, val breath: Breath, val hz: Double, val rel: Int?)
+
 /**
  * Enregistrement « trou par trou » : tous les trous bouchés, puis on ouvre un trou de plus à chaque étape.
- * Pour chaque doigté, l'app attend une note stable, reconnaît laquelle c'est, l'enregistre 4 s (on en garde l'extrait le plus stable),
- * puis met à jour (ou ajoute) ce doigté dans « Ma flûte » avec la note et la justesse mesurées.
+ * Au début, on demande s'il faut aussi enregistrer les notes aiguës (même doigté, souffle plus fort).
+ * Pour chaque doigté, l'app attend une note stable, reconnaît laquelle c'est, l'enregistre 4 s,
+ * puis met à jour (ou ajoute) ce doigté dans « Ma flûte ». À la fin, elle propose tonalité et réglage fin.
  */
 @Composable
 fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
@@ -70,31 +75,40 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
     val live by vm.live.collectAsStateWithLifecycle()
     val bc = LocalBansuri.current
 
-    val steps = remember(flute.holeCount) { HoleByHole.steps(flute.holeCount) }
+    var withHigh by remember { mutableStateOf(false) }
+    val steps = remember(flute.holeCount, withHigh) {
+        HoleByHole.steps(flute.holeCount).flatMap { h -> if (withHigh) listOf(h to Breath.NORMAL, h to Breath.STRONG) else listOf(h to Breath.NORMAL) }
+    }
     var step by remember { mutableIntStateOf(0) }
-    var phase by remember { mutableStateOf(GuidePhase.WAIT) }
+    var phase by remember { mutableStateOf(GuidePhase.INTRO) }
     var message by remember { mutableStateOf<String?>(null) }
     var secondsLeft by remember { mutableIntStateOf(GUIDE_RECORD_SECONDS) }
     var steady by remember { mutableStateOf(0f) }
     var current by remember { mutableStateOf<Fingering?>(null) }
     val results = remember { mutableStateListOf<String>() }
-    val measuredHz = remember { androidx.compose.runtime.mutableStateMapOf<List<HoleState>, Double>() }
-    var tonicDone by remember { mutableStateOf(false) }
+    val heard = remember { mutableStateListOf<Heard>() }
+    /** Écart retenu pour la note normale de chaque doigté (sert à placer la note aiguë une octave au-dessus). */
+    val normalRel = remember { androidx.compose.runtime.mutableStateMapOf<List<HoleState>, Int>() }
 
     val total = steps.size
-    val finished = step >= total
-    val holes = steps.getOrNull(step)
+    val finished = phase != GuidePhase.INTRO && step >= total
+    val holes = steps.getOrNull(step)?.first
+    val breath = steps.getOrNull(step)?.second ?: Breath.NORMAL
 
     fun noteLabel(f: Fingering) = NoteNames.display(f.swara, f.octave, flute.saMidi, settings.naming) +
         " (${if (f.centsOffset >= 0) "+" else ""}${f.centsOffset} cents)"
 
+    fun fallback(h: List<HoleState>, b: Breath): Int? = if (b == Breath.STRONG) normalRel[h]?.plus(12) else null
+
     fun stepTitle(i: Int): String {
-        val open = i
-        return when (open) {
+        val (h, b) = steps[i]
+        val open = h.count { it == HoleState.OPEN }
+        val base = when (open) {
             0 -> "Tous les trous bouchés"
-            total - 1 -> "Tous les trous ouverts"
+            flute.holeCount -> "Tous les trous ouverts"
             else -> "Ouvrez le trou ${flute.holeCount - open + 1} (${open} trou${if (open > 1) "s" else ""} ouvert${if (open > 1) "s" else ""} en bas)"
         }
+        return if (b == Breath.STRONG) "$base · note aiguë" else base
     }
 
     DisposableEffect(Unit) {
@@ -123,8 +137,12 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
             since != 0L && now - since >= GUIDE_STEADY_MS
         }
         val hz = readings.sorted()[readings.size / 2]
-        val measured = HoleByHole.measure(vm.flute.value, hz, holes)
-        measuredHz[holes] = hz
+        val fb = fallback(holes, breath)
+        val measured = HoleByHole.measure(vm.flute.value, hz, holes, breath, fb)
+        val rel = HoleByHole.expectedRel(vm.flute.value, holes, breath) ?: fb
+        heard.removeAll { it.holes == holes && it.breath == breath }
+        heard.add(Heard(holes, breath, hz, rel))
+        if (breath == Breath.NORMAL) normalRel[holes] = rel ?: measured.semitonesFromSa
         current = measured
         message = null
         phase = GuidePhase.RECORD
@@ -168,6 +186,22 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                     style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = bc.ink),
                     textAlign = TextAlign.Center,
                 )
+                if (phase == GuidePhase.INTRO) {
+                    Text(
+                        "Voulez-vous aussi enregistrer les notes aiguës ?\nPour chaque doigté, vous jouerez d'abord la note normale, " +
+                            "puis la même en soufflant plus fort. Les notes aiguës s'ajoutent aux sons possibles de votre flûte.",
+                        color = bc.ink, textAlign = TextAlign.Center, style = TextStyle(fontFamily = Mukta, fontSize = 17.sp),
+                    )
+                    Button(
+                        onClick = { withHigh = true; step = 0; phase = GuidePhase.WAIT },
+                        colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
+                    ) { Text("Oui, avec les notes aiguës") }
+                    OutlinedButton(onClick = { withHigh = false; step = 0; phase = GuidePhase.WAIT }) {
+                        Text("Non, souffle normal seulement")
+                    }
+                    TextButton(onClick = onClose) { Text("Annuler", color = bc.ink) }
+                    return@Column
+                }
                 LinearProgressIndicator(
                     progress = { if (total == 0) 1f else step.coerceAtMost(total).toFloat() / total },
                     modifier = Modifier.fillMaxWidth(),
@@ -179,26 +213,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                 )
 
                 if (finished || holes == null) {
-                    // La note du doigté « Sa » ne correspond pas à la tonalité réglée : on propose de corriger
-                    val suggestion = if (tonicDone) null else HoleByHole.suggestTonic(flute, measuredHz)
-                    if (suggestion != null) {
-                        Text(
-                            "D'après vos mesures, votre flûte est en " +
-                                NoteNames.western(suggestion, settings.naming) + " (Sa = 3 trous bouchés), " +
-                                "alors que l'app est réglée en " + NoteNames.western(flute.saMidi, settings.naming) + ".",
-                            color = bc.hot, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
-                        )
-                        Button(
-                            onClick = {
-                                // Nouvelle tonalité, puis on renomme les notes mesurées en conséquence
-                                var fl = vm.flute.value.copy(saMidi = suggestion, saCents = 0)
-                                for ((h, hz) in measuredHz) fl = HoleByHole.applyTo(fl, HoleByHole.measure(fl, hz, h)).first
-                                vm.updateFlute(fl)
-                                tonicDone = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
-                        ) { Text("Régler ma flûte en " + NoteNames.western(suggestion, settings.naming)) }
-                    } else if (tonicDone) Text("Tonalité corrigée ✓", color = holeColor(3), fontWeight = FontWeight.Bold)
+                    TuningProposal(vm, heard.toList())
                     Text(
                         "Bravo ! Vos doigtés de « Ma flûte » ont été mis à jour avec les notes mesurées, " +
                             "et chaque son est gardé pour l'accompagnement « Mes enregistrements ».",
@@ -215,9 +230,10 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                     FingeringDiagram(holes, onHoleClick = null)
 
                     when (phase) {
-                        GuidePhase.WAIT -> {
+                        GuidePhase.WAIT, GuidePhase.INTRO -> {
                             Text(
-                                "Bouchez les trous comme sur le dessin et jouez, souffle normal. " +
+                                (if (breath == Breath.STRONG) "Même doigté, mais soufflez PLUS FORT pour obtenir la note aiguë. "
+                                else "Bouchez les trous comme sur le dessin et jouez, souffle normal. ") +
                                     "Dès que la note est stable, tenez-la : l'enregistrement de 4 secondes démarre tout seul.",
                                 color = bc.ink, textAlign = TextAlign.Center,
                                 style = TextStyle(fontFamily = Mukta, fontSize = 15.sp),
@@ -227,7 +243,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                                 color = holeColor(3), trackColor = bc.track,
                             )
                             Text(
-                                live.hz?.let { hz -> "Entendu : " + noteLabel(HoleByHole.measure(flute, hz, holes)) + " · tenez-la…" }
+                                live.hz?.let { hz -> "Entendu : " + noteLabel(HoleByHole.measure(flute, hz, holes, breath, fallback(holes, breath))) + " · tenez-la…" }
                                     ?: "J'écoute…",
                                 color = bc.num, style = TextStyle(fontFamily = Mukta, fontWeight = FontWeight.Bold, fontSize = 16.sp),
                             )
@@ -261,7 +277,7 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                         OutlinedButton(
                             enabled = phase == GuidePhase.WAIT,
                             onClick = { step++; message = null },
-                        ) { Text("Passer ›") }
+                        ) { Text(if (breath == Breath.NORMAL && withHigh) "Passer ›" else "Passer ›") }
                     }
                 }
 
@@ -280,5 +296,59 @@ fun GuidedRecordingDialog(vm: AppViewModel, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Fin du « trou par trou » : propose la tonalité et le réglage fin calculés d'après les notes entendues,
+ * modifiables avant d'appliquer. Appliquer renomme et réajuste les doigtés mesurés en conséquence.
+ */
+@Composable
+private fun TuningProposal(vm: AppViewModel, heard: List<Heard>) {
+    val flute by vm.flute.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val bc = LocalBansuri.current
+    if (heard.isEmpty()) return
+    val initial = remember(heard.size) {
+        HoleByHole.suggestTuning(flute, heard.map { it.hz to (it.rel ?: HoleByHole.measure(flute, it.hz, it.holes, it.breath).semitonesFromSa) })
+    }
+    var midi by remember(initial) { mutableIntStateOf(initial.first) }
+    var cents by remember(initial) { mutableIntStateOf(initial.second) }
+    var applied by remember { mutableStateOf(false) }
+    val changed = initial.first != flute.saMidi || abs(initial.second - flute.saCents) >= 5
+
+    Column(
+        Modifier.fillMaxWidth().background(bc.cell, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Tonalité et réglage fin", style = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = bc.ink))
+        Text(
+            "D'après les notes entendues : " + NoteNames.western(initial.first, settings.naming) +
+                ", réglage fin ${if (initial.second >= 0) "+" else ""}${initial.second} cents." +
+                "\nActuellement : " + NoteNames.western(flute.saMidi, settings.naming) +
+                ", ${if (flute.saCents >= 0) "+" else ""}${flute.saCents} cents." +
+                if (!changed) "\nVotre réglage correspond déjà à ce qui a été entendu." else "",
+            color = if (changed) bc.hot else bc.ink, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { midi--; applied = false }) { Text("−") }
+            Text("Tonalité : " + NoteNames.western(midi, settings.naming), color = bc.ink, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = { midi++; applied = false }) { Text("+") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { cents = (cents - 1).coerceAtLeast(-50); applied = false }) { Text("−") }
+            Text("Réglage fin : ${if (cents >= 0) "+" else ""}$cents cents", color = bc.ink, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = { cents = (cents + 1).coerceAtMost(50); applied = false }) { Text("+") }
+        }
+        if (applied) Text("Appliqué ✓", color = holeColor(3), fontWeight = FontWeight.Bold)
+        else Button(
+            onClick = {
+                var fl = vm.flute.value.copy(saMidi = midi, saCents = cents)
+                for (h in heard) fl = HoleByHole.applyTo(fl, HoleByHole.measure(fl, h.hz, h.holes, h.breath, h.rel)).first
+                vm.updateFlute(fl)
+                applied = true
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = bc.hot, contentColor = Color.White),
+        ) { Text("Appliquer à ma flûte") }
     }
 }

@@ -91,7 +91,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _scores = MutableStateFlow(storage.loadScores())
     val scores: StateFlow<List<Score>> = _scores.asStateFlow()
 
-    private val _settings = MutableStateFlow(storage.loadSettings())
+    private val _settings = MutableStateFlow(storage.loadSettings().also { com.bansuriflow.core.NoteNames.secondary = it.secondaryNaming })
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private val _live = MutableStateFlow(LiveState())
@@ -264,7 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _import.value = ImportState.Busy("L'IA lit la partition… (jusqu'à une minute)")
                 val s = _settings.value
-                val answer = GeminiClient.readImage(s.geminiApiKey, s.aiModel, AiScoreParser.PROMPT, b64)
+                val answer = com.bansuriflow.ai.AiClient.readImage(s, AiScoreParser.PROMPT, b64)
                 ImportState.Ready(withContext(Dispatchers.Default) { Transposer.fit(AiScoreParser.parse(answer), _flute.value) })
             } catch (e: Exception) {
                 ImportState.Failed(e.message ?: "Lecture impossible")
@@ -276,7 +276,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var smoothedHz: Double? = null
 
     fun updateFlute(c: FluteConfig) { _flute.value = c; storage.saveFlute(c) }
-    fun updateSettings(s: AppSettings) { _settings.value = s; storage.saveSettings(s) }
+    fun updateSettings(s: AppSettings) {
+        com.bansuriflow.core.NoteNames.secondary = s.secondaryNaming
+        _settings.value = s; storage.saveSettings(s)
+    }
     fun updateScores(s: List<Score>) { _scores.value = s; storage.saveScores(s) }
 
     fun exportFlute(): String = storage.exportFlute(_flute.value)

@@ -54,6 +54,18 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text(n.label)
             }
         }
+        Text("Seconde notation, entre parenthèses à côté", style = MaterialTheme.typography.titleMedium)
+        (listOf<NoteNaming?>(null) + NoteNaming.entries.filter { it != s.naming }).forEach { n ->
+            val pick = { vm.updateSettings(s.copy(secondaryNaming = n)) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { pick() }) {
+                RadioButton(selected = (s.secondaryNaming?.takeIf { it != s.naming }) == n, onClick = { pick() })
+                Text(n?.label ?: "Aucune")
+            }
+        }
+        Text(
+            "Exemple : " + com.bansuriflow.core.NoteNames.display(Swara.RE, 0, 60, s.naming),
+            style = MaterialTheme.typography.bodySmall,
+        )
 
         Text("Couleurs des notes (touchez une pastille pour ouvrir le nuancier)", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,24 +100,46 @@ fun SettingsScreen(vm: AppViewModel) {
             Switch(checked = s.showFingeringsInPlay, onCheckedChange = { vm.updateSettings(s.copy(showFingeringsInPlay = it)) })
         }
 
-        Text("IA (lecture de photos de partitions)", style = MaterialTheme.typography.titleMedium)
+        Text("IA (photos de partitions, recherche d'airs)", style = MaterialTheme.typography.titleMedium)
+        val builtIn = com.bansuriflow.ai.AiClient.builtInKey.isNotBlank()
         Text(
-            if (s.geminiApiKey.isBlank()) "Aucune clé enregistrée. Elle est gratuite et sans carte bancaire."
-            else "Clé enregistrée (…${s.geminiApiKey.takeLast(4)}).",
+            when {
+                s.geminiApiKey.isNotBlank() -> "Votre clé ${s.aiProvider.label} est utilisée (…${s.geminiApiKey.takeLast(4)})."
+                builtIn -> "L'app utilise sa clé Groq intégrée : rien à faire. Vous pouvez quand même mettre votre propre clé ci-dessous (utile si la limite gratuite partagée est atteinte)."
+                else -> "Aucune IA disponible. Ajoutez une clé gratuite (Groq, Gemini ou autre) : sans carte bancaire."
+            },
             style = MaterialTheme.typography.bodySmall,
         )
+        Text("Fournisseur de ma clé personnelle", style = MaterialTheme.typography.bodyMedium)
+        com.bansuriflow.ai.AiProvider.entries.forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.updateSettings(s.copy(aiProvider = p, aiModel = "")) }) {
+                RadioButton(selected = s.aiProvider == p, onClick = { vm.updateSettings(s.copy(aiProvider = p, aiModel = "")) })
+                Text(p.label)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(onClick = { showKey = true }) {
                 Text(if (s.geminiApiKey.isBlank()) "Ajouter ma clé" else "Changer la clé")
             }
-            if (s.geminiApiKey.isNotBlank()) TextButton(onClick = { vm.updateSettings(s.copy(geminiApiKey = "")) }) { Text("Effacer") }
+            if (s.geminiApiKey.isNotBlank()) TextButton(onClick = { vm.updateSettings(s.copy(geminiApiKey = "")) }) { Text("Effacer ma clé") }
         }
         androidx.compose.material3.OutlinedTextField(
             value = s.aiModel, onValueChange = { vm.updateSettings(s.copy(aiModel = it)) },
-            label = { Text("Modèle Gemini") }, singleLine = true,
+            label = { Text("Modèle (facultatif)") }, singleLine = true,
+            placeholder = { Text(s.aiProvider.textModel.ifBlank { "ex. nom-du-modèle" }) },
         )
-        Text("Laissez « gemini-3.5-flash ». En cas d'erreur « modèle introuvable », essayez « gemini-2.5-flash ».",
-            style = MaterialTheme.typography.bodySmall)
+        if (s.aiProvider == com.bansuriflow.ai.AiProvider.CUSTOM) androidx.compose.material3.OutlinedTextField(
+            value = s.aiBaseUrl, onValueChange = { vm.updateSettings(s.copy(aiBaseUrl = it)) },
+            label = { Text("Adresse du service (…/v1)") }, singleLine = true,
+        )
+        Text(
+            when (s.aiProvider) {
+                com.bansuriflow.ai.AiProvider.GROQ -> "Vide = modèles conseillés : ${s.aiProvider.textModel} (texte) et ${s.aiProvider.visionModel} (photos)."
+                com.bansuriflow.ai.AiProvider.GEMINI -> "Vide = ${s.aiProvider.textModel}. En cas d'erreur « modèle introuvable », essayez « gemini-2.5-flash »."
+                else -> "Indiquez le nom exact du modèle (il doit savoir lire les images pour les photos de partitions)."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     pickLane?.let { lane ->
         ColorPickerDialog(
@@ -116,10 +150,35 @@ fun SettingsScreen(vm: AppViewModel) {
         )
     }
     if (showKey) {
-        AiKeyDialog(
+        ProviderKeyDialog(
+            provider = s.aiProvider,
             current = s.geminiApiKey,
             onSave = { vm.updateSettings(s.copy(geminiApiKey = it.trim())); showKey = false },
             onClose = { showKey = false },
         )
     }
+}
+
+/** Saisie de la clé personnelle pour le fournisseur choisi (avec un lien pour la créer). */
+@Composable
+private fun ProviderKeyDialog(provider: com.bansuriflow.ai.AiProvider, current: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    var key by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(current) }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Ma clé ${provider.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (provider.keyUrl.isNotBlank()) {
+                    Text("Créez une clé gratuite sur le site de ${provider.label}, copiez-la, puis collez-la ici.")
+                    androidx.compose.material3.OutlinedButton(onClick = { uriHandler.openUri(provider.keyUrl) }) { Text("Créer ma clé") }
+                } else Text("Collez la clé de votre service (compatible OpenAI), puis indiquez son adresse et son modèle dans Réglages.")
+                androidx.compose.material3.OutlinedTextField(key, { key = it }, label = { Text("Clé") }, singleLine = true)
+                Text("La clé reste sur votre téléphone. Elle n'est envoyée qu'à ${provider.label}, quand vous utilisez l'IA.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(enabled = key.isNotBlank(), onClick = { onSave(key) }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } },
+    )
 }

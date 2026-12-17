@@ -14,6 +14,8 @@ enum class Accompaniment(val label: String) {
 @Serializable
 data class AppSettings(
     val naming: NoteNaming = NoteNaming.SARGAM,
+    /** Seconde notation, toujours affichée entre parenthèses à côté de la première (null = aucune). */
+    val secondaryNaming: NoteNaming? = null,
     /** Une couleur par colonne : Sa, Re, Ga, Ma, Pa, Dha, Ni (format 0xAARRGGBB). */
     val laneColors: List<Long> = DEFAULT_COLORS,
     /** Colonnes dont vous avez choisi la couleur. Les autres suivent l'arc-en-ciel : grave = rouge, aigu = violet. */
@@ -33,10 +35,14 @@ data class AppSettings(
     val accompanimentVolume: Float = 0.6f,
     /** Nombre de temps par mesure (lignes de mesure + accent du métronome). */
     val beatsPerBar: Int = 4,
-    /** Clé gratuite Google AI Studio, pour lire les photos de partitions. Reste sur le téléphone. */
+    /** Votre propre clé d'IA (facultative : sinon l'app utilise sa clé Groq intégrée). Reste sur le téléphone. */
     val geminiApiKey: String = "",
-    /** Modèle Gemini utilisé (gratuit). */
-    val aiModel: String = "gemini-3.5-flash",
+    /** Modèle utilisé avec votre clé (vide = modèle conseillé du fournisseur). */
+    val aiModel: String = "",
+    /** Fournisseur de votre clé personnelle. */
+    val aiProvider: com.bansuriflow.ai.AiProvider = com.bansuriflow.ai.AiProvider.GEMINI,
+    /** Adresse du service, pour un fournisseur « compatible OpenAI » au choix. */
+    val aiBaseUrl: String = "",
 ) {
     /** Choisit la couleur d'une colonne (elle ne suit plus l'arc-en-ciel automatique). */
     fun withLaneColor(lane: Int, c: Long) =

@@ -92,8 +92,8 @@ Answer with JSON only:
 "p" = pitch with octave (middle C = C4) or "rest"; "d" = duration in quarter notes."""
 
     /** Demande à Gemini des airs connus du domaine public. */
-    suspend fun searchAi(apiKey: String, model: String, query: String): List<FoundTune> {
-        val text = GeminiClient.ask(apiKey, model, AI_PROMPT.format(query.replace("\"", "'")))
+    suspend fun searchAi(settings: com.bansuriflow.data.AppSettings, query: String): List<FoundTune> {
+        val text = com.bansuriflow.ai.AiClient.ask(settings, AI_PROMPT.format(query.replace("\"", "'")))
         val cleaned = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val root = runCatching { json.parseToJsonElement(cleaned).jsonObject }.getOrElse { throw SearchException("Réponse de l'IA illisible.") }
         return (root["tunes"] as? JsonArray).orEmpty().mapNotNull { e ->

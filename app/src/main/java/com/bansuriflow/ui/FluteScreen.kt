@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,6 +70,15 @@ fun FluteScreen(vm: AppViewModel) {
                 value = flute.name, onValueChange = { vm.updateFlute(flute.copy(name = it)) },
                 label = { Text("Nom") }, modifier = Modifier.fillMaxWidth(),
             )
+            FluteTypePicker(flute, onPick = { t ->
+                vm.updateFlute(
+                    flute.copy(
+                        type = t, holeCount = t.holeCount, saMidi = t.saMidi, saCents = 0,
+                        name = if (flute.name == flute.type.defaultName) t.defaultName else flute.name,
+                        fingerings = com.bansuriflow.core.DefaultFingerings.forType(t),
+                    )
+                )
+            })
         }
         item {
             Stepper(
@@ -112,7 +122,7 @@ fun FluteScreen(vm: AppViewModel) {
                 )
             }
             // Vérification : il manque des notes essentielles ?
-            val missing = com.bansuriflow.core.DefaultFingerings.forHoles(flute.holeCount)
+            val missing = flute.defaults()
                 .filter { d -> d.breath == Breath.NORMAL && d.octave == Octave.MADHYA && flute.fingeringFor(d.swara, d.octave) == null }
             if (missing.isNotEmpty()) Text(
                 "⚠ Il manque ${missing.size} note(s) du médium : " +
@@ -167,7 +177,7 @@ fun FluteScreen(vm: AppViewModel) {
             text = { Text("Vos doigtés et étalonnages seront remplacés.") },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.updateFlute(flute.copy(fingerings = DefaultFingerings.forHoles(flute.holeCount)))
+                    vm.updateFlute(flute.copy(fingerings = flute.defaults()))
                     confirmReset = false
                 }) { Text("Remettre") }
             },
@@ -267,4 +277,35 @@ private fun ExportDialog(vm: AppViewModel, onClose: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Fermer") } },
     )
+}
+
+/** Menu déroulant du type de flûte. Changer de type remplace les doigtés (après confirmation). */
+@Composable
+private fun FluteTypePicker(flute: com.bansuriflow.core.FluteConfig, onPick: (com.bansuriflow.core.FluteType) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<com.bansuriflow.core.FluteType?>(null) }
+    Box(Modifier.padding(top = 8.dp)) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Type : " + flute.type.label + "  ▾")
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            com.bansuriflow.core.FluteType.entries.forEach { t ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text((if (t == flute.type) "✓ " else "") + t.label) },
+                    onClick = { open = false; if (t != flute.type) pending = t },
+                )
+            }
+        }
+    }
+    if (flute.type == com.bansuriflow.core.FluteType.TRAVERSIERE || flute.type == com.bansuriflow.core.FluteType.FLUTE_A_BEC)
+        Text("Ordre des trous/clés : " + flute.type.holeNames.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+    pending?.let { t ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Passer à : ${t.label} ?") },
+            text = { Text("La tonalité, le nombre de trous et les doigtés seront remplacés par ceux d'une ${t.label.lowercase()} classique. Vous pourrez tout ajuster ensuite, ou relancer « trou par trou ».") },
+            confirmButton = { TextButton(onClick = { onPick(t); pending = null }) { Text("Changer") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Annuler") } },
+        )
+    }
 }

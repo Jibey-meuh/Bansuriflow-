@@ -120,7 +120,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             val known = tunes.map { it.score.title }
             val found = ArrayList<com.bansuriflow.core.Melody>()
             runCatching {
-                if (settings.geminiApiKey.isNotBlank()) {
+                if (com.bansuriflow.ai.AiClient.available(settings)) {
                     busy = "L'IA cherche des airs faciles du domaine public…"
                     val pitches = flute.fingerings.filter { f -> f.holes.none { it == com.bansuriflow.core.HoleState.HALF } }
                         .map { flute.saMidi + it.semitonesFromSa }.distinct().sorted()
@@ -128,7 +128,7 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
                     val q = "very easy beginner melodies (children's songs, old popular songs, folk songs from around the world) " +
                         "with a small range, that can be played using only these pitches after transposition: $pitches. " +
                         "Different from: " + known.joinToString(", ")
-                    TuneSearch.searchAi(settings.geminiApiKey, settings.aiModel, q).mapNotNullTo(found) { it.melody }
+                    TuneSearch.searchAi(settings, q).mapNotNullTo(found) { it.melody }
                 } else {
                     val queries = listOf("waltz", "polka", "air", "march", "lullaby", "slow air")
                     val q = queries[(extraTunes.size / 3) % queries.size]
@@ -150,17 +150,17 @@ fun DiscoverDialog(vm: AppViewModel, initialTab: Int, onPlay: (Int) -> Unit, onC
             vm.addExtraTunes(keep.map { Repertoire.toCSargam(it) })
             if (message == null) message = if (keep.isEmpty()) "Pas de nouvel air jouable trouvé cette fois. Réessayez : la recherche change à chaque fois."
                 else "${keep.size} nouvel${if (keep.size > 1) "s" else ""} air${if (keep.size > 1) "s" else ""} facile${if (keep.size > 1) "s" else ""} ajouté${if (keep.size > 1) "s" else ""} à la liste ✓" +
-                    if (settings.geminiApiKey.isBlank()) " (avec votre clé IA gratuite, la recherche propose aussi des comptines et chansons connues)" else ""
+                    if (!com.bansuriflow.ai.AiClient.available(settings)) " (avec une clé IA gratuite, la recherche propose aussi des comptines et chansons connues)" else ""
             busy = null
         }
     }
 
     fun searchAi() {
         if (query.isBlank()) return
-        if (settings.geminiApiKey.isBlank()) { message = "Pour l'IA, ajoutez d'abord votre clé gratuite dans Réglages › IA."; return }
+        if (!com.bansuriflow.ai.AiClient.available(settings)) { message = "Pour l'IA, ajoutez d'abord une clé gratuite dans Réglages › IA."; return }
         scope.launch {
             busy = "L'IA cherche des airs du domaine public…"; message = null; online.clear()
-            runCatching { TuneSearch.searchAi(settings.geminiApiKey, settings.aiModel, query) }
+            runCatching { TuneSearch.searchAi(settings, query) }
                 .onSuccess { found ->
                     if (found.isEmpty()) message = "L'IA n'a rien trouvé de libre de droits pour cette recherche."
                     online.addAll(found.map { fitRow(OnlineRow(it)) })

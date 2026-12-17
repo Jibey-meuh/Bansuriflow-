@@ -64,8 +64,22 @@ object NoteNames {
 
     fun midiName(midi: Int) = western(midi, NoteNaming.LETTERS)
 
+    /**
+     * Seconde notation, affichée entre parenthèses après la première (ex. « Ré4(D4) »).
+     * Null = une seule notation. Réglée par l'app à partir des Réglages.
+     */
+    @Volatile var secondary: NoteNaming? = null
+
+    private fun withSecond(first: String, naming: NoteNaming, other: (NoteNaming) -> String): String {
+        val sec = secondary ?: return first
+        return if (sec == naming) first else first + "(" + other(sec) + ")"
+    }
+
     /** Nom d'une note sans octave (ex. "Re", "Fa#" ou "F#"), selon la préférence. */
-    fun pitchName(swara: Swara, saMidi: Int, naming: NoteNaming): String = when (naming) {
+    fun pitchName(swara: Swara, saMidi: Int, naming: NoteNaming): String =
+        withSecond(pitchName1(swara, saMidi, naming), naming) { pitchName1(swara, saMidi, it) }
+
+    private fun pitchName1(swara: Swara, saMidi: Int, naming: NoteNaming): String = when (naming) {
         NoteNaming.SARGAM -> swara.sargam
         else -> western(saMidi + swara.semitone, naming).trimEnd { it.isDigit() || it == '-' }
     }
@@ -84,8 +98,11 @@ object NoteNames {
         return if (notes.size > max) "$shown …" else shown
     }
 
-    /** Nom affiché pour une note jouée sur la flûte (swara + octave), selon la préférence. */
-    fun display(swara: Swara, octave: Int, saMidi: Int, naming: NoteNaming): String = when (naming) {
+    /** Nom affiché pour une note jouée sur la flûte (swara + octave), selon la préférence (+ la seconde entre parenthèses). */
+    fun display(swara: Swara, octave: Int, saMidi: Int, naming: NoteNaming): String =
+        withSecond(display1(swara, octave, saMidi, naming), naming) { display1(swara, octave, saMidi, it) }
+
+    private fun display1(swara: Swara, octave: Int, saMidi: Int, naming: NoteNaming): String = when (naming) {
         NoteNaming.SARGAM -> swara.sargam + when (octave) {
             Octave.MANDRA -> " ·"   // point dessous = grave (on l'écrit après)
             Octave.TAR -> " '"
