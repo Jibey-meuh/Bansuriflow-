@@ -24,6 +24,8 @@ data class AppSettings(
     val minRms: Double = 0.01,
     /** Écart de justesse toléré pour reconnaître une note, en cents. */
     val toleranceCents: Int = 40,
+    /** Niveau de jeu : facile, moyen ou difficile (timing et points). */
+    val difficulty: com.bansuriflow.core.Difficulty = com.bansuriflow.core.Difficulty.MEDIUM,
     /** Hauteur d'un temps dans la partition défilante, en dp (plus grand = défile plus vite). */
     val pixelsPerBeat: Int = 110,
     val showFingeringsInPlay: Boolean = true,

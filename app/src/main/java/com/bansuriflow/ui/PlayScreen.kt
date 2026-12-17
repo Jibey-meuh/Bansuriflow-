@@ -99,7 +99,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
     val heardCents by rememberUpdatedState(live.match?.cents)
 
     val engine = remember(score) { PlayEngine(score.notes.timed(), score.bpm) }
-    val scorer = remember(score) { PerformanceScorer(engine.notes, settings.toleranceCents) }
+    val scorer = remember(score, settings.difficulty) { PerformanceScorer(engine.notes, settings.toleranceCents, difficulty = settings.difficulty) }
     var playing by remember { mutableStateOf(false) }
     var waitMode by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(1.0) }
@@ -381,6 +381,9 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
             Seg(listOf("Mode attente"), if (waitMode) 0 else -1, { waitMode = !waitMode }, Modifier.weight(1f))
         }
         Spacer8()
+        Seg(com.bansuriflow.core.Difficulty.entries.map { it.label }, settings.difficulty.ordinal,
+            { vm.updateSettings(settings.copy(difficulty = com.bansuriflow.core.Difficulty.entries[it])) }, Modifier.fillMaxWidth())
+        Spacer8()
         Seg(Accompaniment.entries.map { it.label }, settings.accompaniment.ordinal,
             { vm.updateSettings(settings.copy(accompaniment = Accompaniment.entries[it])) }, Modifier.fillMaxWidth())
         Spacer8()
@@ -404,7 +407,7 @@ fun PlayScreen(vm: AppViewModel, score: Score, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(if (engine.finished) "Bilan" else "En pause", style = MaterialTheme.typography.titleLarge, color = bc.ink)
-                Text("${s.total} points · meilleur combo ×${s.maxCombo}", fontWeight = FontWeight.Bold, color = bc.num, fontSize = 18.sp)
+                Text("${s.total} points · meilleur combo ×${s.maxCombo} · niveau ${settings.difficulty.label}", fontWeight = FontWeight.Bold, color = bc.num, fontSize = 18.sp)
                 Text("${s.played} notes réussies sur ${s.count}, dont ${s.perfect} parfaites", color = bc.ink)
                 if (s.played > 0) Text("Justesse ${s.pitchAvg} % · Rythme ${s.rhythmAvg} %", color = bc.ink)
                 newAchievements.forEach { a ->

@@ -383,3 +383,29 @@ class TuningTest {
         } finally { NoteNames.secondary = null }
     }
 }
+
+class DifficultyTest {
+    /** Points d'une note jouée juste, attaquée à [late] temps après le début. */
+    private fun points(d: Difficulty, late: Double): Int {
+        val notes = SargamParser.parse("S").timed()
+        val sc = PerformanceScorer(notes, 40, difficulty = d)
+        val step = 0.05
+        var beat = 0.0
+        while (beat < 1.0 - 1e-9) {
+            val heard = if (beat >= late) Swara.SA to 0 else null
+            sc.observe(beat, step, heard, 0)
+            beat += step
+        }
+        return sc.finalizeUpTo(1.0).single().points
+    }
+
+    @Test fun perfectTimingPaysMostOnHardLeastOnEasy() {
+        val e = points(Difficulty.EASY, 0.0); val m = points(Difficulty.MEDIUM, 0.0); val h = points(Difficulty.HARD, 0.0)
+        assertTrue("easy $e medium $m hard $h", e < m && m < h)
+    }
+
+    @Test fun easyForgivesALateAttack() {
+        assertTrue(points(Difficulty.EASY, 0.3) > 0)
+        assertTrue(points(Difficulty.HARD, 0.3) < points(Difficulty.HARD, 0.0))
+    }
+}

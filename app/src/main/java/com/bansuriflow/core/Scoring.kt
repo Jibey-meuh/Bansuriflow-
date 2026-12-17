@@ -3,6 +3,25 @@ package com.bansuriflow.core
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Niveau de jeu. Facile : on n'a pas besoin d'être pile au bon moment, mais on gagne moins de points.
+ * Difficile : il faut attaquer exactement au bon moment, et on gagne beaucoup plus de points.
+ * [fullBeats] = avance (ou retard) toléré sans perdre de points sur le rythme ;
+ * [zeroBeats] = au-delà, le rythme ne rapporte plus rien.
+ */
+@kotlinx.serialization.Serializable
+enum class Difficulty(
+    val label: String, val fullBeats: Double, val zeroBeats: Double,
+    /** Multiplicateur de points. */
+    val multiplier: Double,
+    /** Poids du rythme dans la note (le reste est la justesse). */
+    val rhythmWeight: Double,
+) {
+    EASY("Facile", 0.35, 1.0, 0.5, 0.3),
+    MEDIUM("Moyen", 0.12, 0.87, 1.0, 0.5),
+    HARD("Difficile", 0.04, 0.2, 2.0, 0.7),
+}
+
 enum class Grade(val label: String) {
     PERFECT("Parfait !"),
     GREAT("Très bien"),
@@ -31,6 +50,7 @@ class PerformanceScorer(
     private val notes: List<TimedNote>,
     private val toleranceCents: Int = 40,
     var waitMode: Boolean = false,
+    private val difficulty: Difficulty = Difficulty.MEDIUM,
 ) {
     private val n = notes.size
     private val firstHit = DoubleArray(n) { Double.NaN }
@@ -122,10 +142,11 @@ class PerformanceScorer(
             val hold = (coverage / 0.8).coerceAtMost(1.0)
             val rhythm = if (waitMode) hold else {
                 val delta = abs(firstHit[i] - tn.startBeat)
-                val onset = 1.0 - ((delta - 0.12) / 0.75).coerceIn(0.0, 1.0)
+                val onset = 1.0 - ((delta - difficulty.fullBeats) / (difficulty.zeroBeats - difficulty.fullBeats)).coerceIn(0.0, 1.0)
                 0.6 * onset + 0.4 * hold
             }
-            val q = 0.5 * pitch + 0.5 * rhythm
+            val w = difficulty.rhythmWeight
+            val q = (1 - w) * pitch + w * rhythm
             val grade = when {
                 q >= 0.85 -> Grade.PERFECT
                 q >= 0.65 -> Grade.GREAT
@@ -134,7 +155,7 @@ class PerformanceScorer(
             }
             if (grade == Grade.MISS) combo = 0 else combo++
             val mult = 1.0 + minOf(combo, 20) / 10.0
-            val pts = if (grade == Grade.MISS) 0 else (q * 100 * mult).roundToInt()
+            val pts = if (grade == Grade.MISS) 0 else (q * 100 * mult * difficulty.multiplier).roundToInt()
             NoteResult(i, pts, pitch, rhythm, q, grade, combo)
         }
         maxCombo = maxOf(maxCombo, combo)

@@ -89,6 +89,22 @@ fun SettingsScreen(vm: AppViewModel) {
         Text("Plus à gauche = réagit aux sons faibles ; plus à droite = ignore le bruit de fond.", style = MaterialTheme.typography.bodySmall)
         Slider(value = s.minRms.toFloat(), onValueChange = { vm.updateSettings(s.copy(minRms = it.toDouble())) }, valueRange = 0.002f..0.08f)
 
+        Text("Niveau de jeu", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Facile : pas besoin d'être pile dans le temps, moins de points. Moyen : équilibré. " +
+                "Difficile : il faut attaquer exactement au bon moment, beaucoup plus de points.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            com.bansuriflow.core.Difficulty.entries.forEach { d ->
+                val sel = s.difficulty == d
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { vm.updateSettings(s.copy(difficulty = d)) },
+                    colors = if (sel) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
+                ) { Text(d.label + if (sel) " ✓" else "") }
+            }
+        }
+
         Text("Tolérance de justesse : ${s.toleranceCents} cents", style = MaterialTheme.typography.titleMedium)
         Slider(value = s.toleranceCents.toFloat(), onValueChange = { vm.updateSettings(s.copy(toleranceCents = it.roundToInt())) }, valueRange = 10f..50f)
 
