@@ -325,7 +325,8 @@ fun ScoreComposer(
                     drawRect(Color.Black.copy(alpha = 0.10f), Offset(panelW, 0f), Size(3.dp.toPx(), size.height))
                     for (l in 0..4) drawLine(ink.copy(alpha = 0.85f), Offset(0f, y0 + l * s), Offset(panelW, y0 + l * s), 1.dp.toPx())
                     val kc = 7.4f * s / 1191f
-                    withTransform({ translate(6.dp.toPx() - 120 * kc, yb + 1.4f * s - 291 * kc); scale(kc, -kc, Offset.Zero) }) { drawPath(clefPathC, ink) }
+                    val clefX = 6.dp.toPx() - 120 * kc
+                    withTransform({ translate(clefX, yb + 1.4f * s - 291 * kc); scale(kc, -kc, Offset.Zero) }) { drawPath(clefPathC, ink) }
                     val ts = TextStyle(color = ink, fontSize = (2.4f * s / density / fontScale).sp, fontFamily = Baloo, fontWeight = FontWeight.Bold)
                     val n1 = tm.measure("${settings.beatsPerBar}", ts); val n2 = tm.measure("4", ts)
                     val tx = panelW - n1.size.width - 6.dp.toPx()
