@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,7 +50,10 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import android.content.pm.ActivityInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -141,8 +147,17 @@ fun ScoreComposer(
     val stepHi = maxOf(steps.maxOrNull() ?: 38, 39)
     val stepLo = minOf(steps.minOrNull() ?: 30, 29)
 
+    // L'éditeur s'ouvre en paysage (plus de place pour la partition), puis l'app revient en portrait
+    val activity = LocalContext.current.findActivity()
+    DisposableEffect(Unit) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    }
+
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Column(Modifier.fillMaxSize().background(bc.bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cfg = LocalConfiguration.current
+        val wide = cfg.screenWidthDp > cfg.screenHeightDp
+        val header: @Composable () -> Unit = {
             // En-tête : titre, tempo, enregistrer
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = onClose) { Text("✕", color = bc.ink, fontSize = 20.sp) }
@@ -162,9 +177,11 @@ fun ScoreComposer(
                 if (onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("🗑", fontSize = 18.sp) }
             }
 
+        }
+        val staffBox: @Composable (Modifier) -> Unit = { m ->
             // La partition
             Box(
-                Modifier.fillMaxWidth().weight(1f).background(bc.paper, RoundedCornerShape(14.dp))
+                m.background(bc.paper, RoundedCornerShape(14.dp))
                     .border(1.dp, bc.line, RoundedCornerShape(14.dp)),
             ) {
                 Canvas(
@@ -334,6 +351,8 @@ fun ScoreComposer(
                     drawText(n2, topLeft = Offset(tx, y0 + 3 * s - n2.size.height / 2f))
                 }
             }
+        }
+        val tools: @Composable () -> Unit = {
             Text(
                 "Touchez un temps vide pour y ajouter une note · touchez une note pour la changer · " +
                     "appui long sur une note puis glissez pour la déplacer · glissez ailleurs pour faire défiler.",
@@ -343,7 +362,7 @@ fun ScoreComposer(
             // Outils : durée, pas de la grille, ajout rapide à la fin
             Seg(DURATIONS.map { it.first }, durIdx, { durIdx = it }, Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Seg(listOf("Pointée"), if (dotted) 0 else -1, { dotted = !dotted }, Modifier.widthIn(min = 96.dp))
+                Seg(listOf("Pointée"), if (dotted) 0 else -1, { dotted = !dotted }, Modifier.width(120.dp))
                 Text("Grille :", color = bc.ink, fontSize = 13.sp)
                 Seg(SNAPS.map { it.first }, snapIdx, { snapIdx = it }, Modifier.weight(1f))
             }
@@ -355,6 +374,22 @@ fun ScoreComposer(
                 (choices + Choice(null, 0, null)).forEach { c ->
                     ChoiceChip(c, byHoles, ::noteName, ::holesLabel, settings) { addNote(c, Composer.length(notes), dur) ; scrollX = maxOf(0f, scrollX) }
                 }
+            }
+        }
+        if (wide) {
+            // Paysage : la partition à gauche sur toute la hauteur, les outils à droite
+            Row(Modifier.fillMaxSize().background(bc.bg).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                staffBox(Modifier.weight(1f).fillMaxHeight())
+                Column(
+                    Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) { header(); tools() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().background(bc.bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                header()
+                staffBox(Modifier.fillMaxWidth().weight(1f))
+                tools()
             }
         }
     }
@@ -486,4 +521,14 @@ private fun ChoicePicker(
             }
         },
     )
+}
+
+/** Retrouve l'activité derrière un contexte (utile depuis une boîte de dialogue). */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
