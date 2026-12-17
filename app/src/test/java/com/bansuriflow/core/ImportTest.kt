@@ -409,3 +409,46 @@ class DifficultyTest {
         assertTrue(points(Difficulty.HARD, 0.3) < points(Difficulty.HARD, 0.0))
     }
 }
+
+class AudioTranscriberTest {
+    private val sr = 44100
+
+    /** Fabrique un son de flûte simple : (midi ou null, secondes). Petite coupure entre deux notes. */
+    private fun synth(parts: List<Pair<Int?, Double>>): FloatArray {
+        val out = ArrayList<Float>()
+        val rnd = java.util.Random(1)
+        for ((m, sec) in parts) {
+            val n = (sec * sr).toInt()
+            val gap = if (m != null) (0.03 * sr).toInt() else 0
+            val hz = m?.let { 440.0 * Math.pow(2.0, (it - 69) / 12.0) }
+            for (i in 0 until n) {
+                val v = if (hz == null || i >= n - gap) 0.0005 * (rnd.nextDouble() - 0.5)
+                else 0.3 * Math.sin(2 * Math.PI * hz * i / sr) + 0.05 * Math.sin(4 * Math.PI * hz * i / sr)
+                out += v.toFloat()
+            }
+        }
+        return out.toFloatArray()
+    }
+
+    @Test fun transcribesASimpleTune() {
+        val beat = 60.0 / 100
+        val tune = listOf<Pair<Int?, Double>>(
+            null to 0.4,
+            72 to beat, 74 to beat, 76 to beat / 2, 76 to beat / 2, 79 to 2 * beat,
+            null to beat, 72 to beat, null to 0.3,
+        )
+        val m = AudioTranscriber.transcribe(synth(tune), sr, "Test")
+        val pitched = m.notes.filter { it.midi != null }
+        assertEquals(listOf(72, 74, 76, 76, 79, 72), pitched.map { it.midi })
+        // Rythme relatif juste, quel que soit le tempo choisi
+        val unit = pitched[0].beats
+        assertEquals(listOf(1.0, 1.0, 0.5, 0.5, 2.0, 1.0), pitched.map { it.beats / unit })
+        assertTrue("bpm ${m.bpm}", m.bpm in 90..110 || m.bpm in 45..55)
+        assertEquals(1, m.notes.count { it.midi == null })
+    }
+
+    @Test fun silenceIsRejected() {
+        val r = runCatching { AudioTranscriber.transcribe(FloatArray(sr), sr, "x") }
+        assertTrue(r.isFailure)
+    }
+}

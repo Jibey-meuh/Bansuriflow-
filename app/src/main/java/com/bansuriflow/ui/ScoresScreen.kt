@@ -58,6 +58,8 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
     val importState by vm.importState.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var photoMenu by remember { mutableStateOf(false) }
+    var fromSound by remember { mutableStateOf(false) }
+    if (fromSound) AudioScoreDialog(vm, onClose = { fromSound = false })
     var askKey by remember { mutableStateOf<(() -> Unit)?>(null) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -103,6 +105,7 @@ fun ScoresScreen(vm: AppViewModel, onPlay: (Int) -> Unit) {
                     }
                 }
             }
+            OutlinedButton(onClick = { fromSound = true }) { Text("🎤 Depuis un enregistrement sonore") }
             Text(
                 "Fichiers acceptés : MIDI (.mid), MusicXML (.musicxml, .mxl), texte. La partition est adaptée " +
                     "automatiquement à la tonalité et aux notes de votre flûte.",

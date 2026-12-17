@@ -243,6 +243,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Crée une partition à partir d'un fichier audio du téléphone (analyse sur le téléphone, sans internet). */
+    fun scoreFromAudio(uri: Uri) {
+        _import.value = ImportState.Busy("Lecture du son…")
+        viewModelScope.launch {
+            _import.value = try {
+                val app = getApplication<Application>()
+                val (name, pcm) = withContext(Dispatchers.IO) {
+                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }?.substringBeforeLast('.') ?: "Mon enregistrement"
+                    name to com.bansuriflow.audio.AudioDecoder.decode(app, uri, com.bansuriflow.core.AudioTranscriber.MAX_SECONDS)
+                }
+                _import.value = ImportState.Busy("Je repère les notes et le rythme…")
+                ImportState.Ready(withContext(Dispatchers.Default) {
+                    Transposer.fit(com.bansuriflow.core.AudioTranscriber.transcribe(pcm.samples, pcm.sampleRate, name, 0.005, _flute.value.a4Hz), _flute.value)
+                })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Analyse impossible")
+            }
+        }
+    }
+
+    /** Crée une partition à partir de ce qui vient d'être enregistré au micro (voir [newTake]). */
+    fun scoreFromTake(title: String) {
+        val data = takeSamples()
+        _import.value = ImportState.Busy("Je repère les notes et le rythme…")
+        viewModelScope.launch {
+            _import.value = try {
+                ImportState.Ready(withContext(Dispatchers.Default) {
+                    Transposer.fit(
+                        com.bansuriflow.core.AudioTranscriber.transcribe(data, com.bansuriflow.audio.AudioOut.SAMPLE_RATE, title, _settings.value.minRms / 2, _flute.value.a4Hz),
+                        _flute.value,
+                    )
+                })
+            } catch (e: Exception) {
+                ImportState.Failed(e.message ?: "Analyse impossible")
+            }
+        }
+    }
+
     /** Envoie la photo d'une partition à l'IA gratuite, puis adapte la mélodie lue à la flûte. */
     fun importPhoto(uri: Uri) {
         _import.value = ImportState.Busy("Préparation de la photo…")
